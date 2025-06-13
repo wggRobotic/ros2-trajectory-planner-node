@@ -1,0 +1,3 @@
+[submodule "quadruped_tp/lib/tinyspline"]
+	path = quadruped_tp/lib/tinyspline
+	url = https://github.com/msteinbeck/tinyspline.git
