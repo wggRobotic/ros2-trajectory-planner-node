@@ -30,7 +30,7 @@ Dieses Repository enthält den Code für einen ROS2 Node, der basierend auf den 
 
 1. Repository klonen:
    ```bash
-   git clone https://github.com/wggRobotic/ros2-trajectory-planner-node.git
+   git clone --recurse-submodules https://github.com/wggRobotic/ros2-trajectory-planner-node.git
    cd ros2-trajectory-planner-node
 2. Docker-Image bauen:
    ```bash

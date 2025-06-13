@@ -5,8 +5,11 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 
+add_subdirectory(lib/tinyspline)
+
 
 add_executable(quadruped_tp_node src/quadruped_tp_node.cpp)
+target_link_libraries(quadruped_tp_node tinyspline)
 ament_target_dependencies(quadruped_tp_node rclcpp geometry_msgs)
 
 install(TARGETS
