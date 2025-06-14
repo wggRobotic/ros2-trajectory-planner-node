@@ -38,7 +38,6 @@ public:
     };
 
 private:
-
     struct Vector2D
     {
         double x;
@@ -121,8 +120,6 @@ private:
         return foot_targets;
     }
 
-    
-
     std::array<Vector2D, 4> calculateFootDirectionVectors(const geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg)
     {
         // Calculate Foot Direction Vector based on the twist message
@@ -171,19 +168,19 @@ private:
         return foot_direction_vectors;
     }
 
-    std::array<std::array<Vector3D, 3>, 4> calculateFootTargetPositions(const std::array<Vector2D, 4> foot_direction_vectors, const geometry_msgs::msg::PoseArray base_pose)
+    std::array<std::array<Vector3D, 5>, 4> calculateFootTargetPositions(const std::array<Vector2D, 4> foot_direction_vectors, const geometry_msgs::msg::PoseArray base_pose)
     {
         // Calculate foot target positions based on the foot direction vectors
         double step_height = this->get_parameter("step_height").as_double();
         double step_length = this->get_parameter("step_length").as_double();
         // Define foot target positions for each leg: [start, mid (lifted), end]
-        std::array<std::array<Vector3D, 3>, 4> foot_target_positions{};
+        std::array<std::array<Vector3D, 5>, 4> foot_target_positions{};
 
         // Check if the foot direction vectors have the same length
         if (foot_direction_vectors.size() != 4 || base_pose.poses.size() != 4)
         {
             RCLCPP_ERROR(this->get_logger(), "Foot direction vectors or base pose does not have the correct size.");
-            return{};
+            return {};
         }
 
         int max_id = 0;
@@ -233,60 +230,57 @@ private:
         }
         for (size_t leg_id = 0; leg_id < foot_target_positions.size(); leg_id++)
         {
-            foot_target_positions[leg_id][0] = {
-                base_pose.poses[leg_id].position.x + resized_foot_direction_vectors[leg_id].x,
-                base_pose.poses[leg_id].position.y + resized_foot_direction_vectors[leg_id].y,
-                base_pose.poses[leg_id].position.z
-            };
+            foot_target_positions[leg_id][0] = {// Start of support phase
+                                                base_pose.poses[leg_id].position.x + resized_foot_direction_vectors[leg_id].x,
+                                                base_pose.poses[leg_id].position.y + resized_foot_direction_vectors[leg_id].y,
+                                                base_pose.poses[leg_id].position.z};
 
-            foot_target_positions[leg_id][1] = {
-                base_pose.poses[leg_id].position.x + resized_foot_direction_vectors[leg_id].x,
-                base_pose.poses[leg_id].position.y + resized_foot_direction_vectors[leg_id].y,
-                base_pose.poses[leg_id].position.z + step_height
-            };
+            foot_target_positions[leg_id][1] = {// Midpoint of support phase
+                                                base_pose.poses[leg_id].position.x,
+                                                base_pose.poses[leg_id].position.y,
+                                                base_pose.poses[leg_id].position.z};
 
-            foot_target_positions[leg_id][2] = {
-                base_pose.poses[leg_id].position.x + resized_foot_direction_vectors[leg_id].x,
-                base_pose.poses[leg_id].position.y + resized_foot_direction_vectors[leg_id].y,
-                base_pose.poses[leg_id].position.z 
-            };
+            foot_target_positions[leg_id][2] = {// End of support phase / Start of swing phase
+                                                base_pose.poses[leg_id].position.x - resized_foot_direction_vectors[leg_id].x,
+                                                base_pose.poses[leg_id].position.y - resized_foot_direction_vectors[leg_id].y,
+                                                base_pose.poses[leg_id].position.z};
+
+            foot_target_positions[leg_id][3] = {// Midpoint of swing phase
+                                                base_pose.poses[leg_id].position.x,
+                                                base_pose.poses[leg_id].position.y,
+                                                base_pose.poses[leg_id].position.z + step_height};
+
+            foot_target_positions[leg_id][4] = {// End of swing phase
+                                                base_pose.poses[leg_id].position.x + resized_foot_direction_vectors[leg_id].x,
+                                                base_pose.poses[leg_id].position.y + resized_foot_direction_vectors[leg_id].y,
+                                                base_pose.poses[leg_id].position.z};
         }
 
         return foot_target_positions;
     }
 
-    void generateSplines(std::array<std::array<Vector3D, 3>, 4> foot_target_positions){
-
-        std::array<std::vector<tsReal>, 4> data;
-        for (size_t leg_id = 0; leg_id < foot_target_positions.size(); leg_id++)
-        {
-            for (size_t point_id = 0; point_id < foot_target_positions[leg_id].size(); point_id++)
-            {
-                data[leg_id].push_back(foot_target_positions[leg_id][point_id].x);
-                data[leg_id].push_back(foot_target_positions[leg_id][point_id].y);
-                data[leg_id].push_back(foot_target_positions[leg_id][point_id].z);
-            }
-        }
-
-        // Generate splines for each leg based on the foot target positions
+    void generateSplines(const std::array<std::array<Vector3D, 5>, 4> &foot_target_positions)
+    {
         splines.clear();
-        for (size_t leg_id = 0; leg_id < foot_target_positions.size(); leg_id++)
+        for (size_t leg_id = 0; leg_id < foot_target_positions.size(); ++leg_id)
         {
-            tsBSpline spline;
-            tsStatus status;
-
-            
-            
-            if (status.code != TS_SUCCESS)
+            // Prepare control points for this leg
+            std::vector<tinyspline::real> ctrlp;
+            for (const auto &pt : foot_target_positions[leg_id])
             {
-                RCLCPP_ERROR(this->get_logger(), "Error generating spline for leg %zu: %s", leg_id, status.message);
-                continue;
+                ctrlp.push_back(pt.x);
+                ctrlp.push_back(pt.y);
+                ctrlp.push_back(pt.z);
             }
+
+            // Create a cubic spline with 5 control points in 3D
+            tinyspline::BSpline spline(5, 3, 3); // 5 control points, 3D, cubic spline
+
+            // Set the control points
+            spline.setControlPoints(ctrlp);
 
             splines.push_back(spline);
         }
-
-
     }
 
     void timerCallback()
@@ -294,22 +288,35 @@ private:
         RCLCPP_INFO(this->get_logger(), "Publishing foot targets");
         geometry_msgs::msg::PoseArray base_pose = generateBasePosition();
         geometry_msgs::msg::Twist::SharedPtr cmd_vel_test_msg = std::make_shared<geometry_msgs::msg::Twist>();
-        cmd_vel_test_msg->linear.x = 0.00;
+        cmd_vel_test_msg->linear.x = 0.50;
         cmd_vel_test_msg->linear.y = 0.00;
-        cmd_vel_test_msg->angular.z = 0.05;
+        cmd_vel_test_msg->angular.z = 0.00;
         std::array<Vector2D, 4> foot_direction_vectors = calculateFootDirectionVectors(cmd_vel_test_msg);
+        std::array<std::array<Vector3D, 5>, 4> foot_target_positions = calculateFootTargetPositions(foot_direction_vectors, base_pose);
+        generateSplines(foot_target_positions);
+
         geometry_msgs::msg::PoseArray foot_targets;
         foot_targets.header.stamp = this->now();
 
-        for (size_t i = 0; i < base_pose.poses.size(); i++)
+        const int num_samples = 20;
+        for (int i = 0; i < num_samples; ++i)
         {
-            geometry_msgs::msg::Pose foot_pose = base_pose.poses[i];
-            foot_pose.position.x += foot_direction_vectors[i].x;
-            foot_pose.position.y += foot_direction_vectors[i].y;
-            foot_targets.poses.push_back(foot_pose);
-        }
+            for (size_t leg_id = 0; leg_id < splines.size(); ++leg_id)
+            {
+                tinyspline::real u = static_cast<tinyspline::real>(i) / (num_samples - 1);
+                std::vector<tinyspline::real> result = splines[leg_id].eval(u).result();
 
-        foot_targets_pub->publish(foot_targets);
+                geometry_msgs::msg::Pose pose;
+                pose.position.x = result[0];
+                pose.position.y = result[1];
+                pose.position.z = result[2];
+                foot_targets.poses.push_back(pose);
+            }
+
+            foot_targets_pub->publish(foot_targets);
+            rclcpp::sleep_for(std::chrono::milliseconds(100));
+            foot_targets.poses.clear();
+        }
     }
 
     rclcpp::TimerBase::SharedPtr timer;
@@ -318,7 +325,7 @@ private:
     rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_sub;
     geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg;
     rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr foot_targets_pub;
-    std::vector<tsBSpline> splines;
+    std::vector<tinyspline::BSpline> splines;
 };
 
 int main(int argc, char **argv)

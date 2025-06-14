@@ -9,7 +9,7 @@ add_subdirectory(lib/tinyspline)
 
 
 add_executable(quadruped_tp_node src/quadruped_tp_node.cpp)
-target_link_libraries(quadruped_tp_node tinyspline)
+target_link_libraries(quadruped_tp_node tinysplinecxx)
 ament_target_dependencies(quadruped_tp_node rclcpp geometry_msgs)
 
 install(TARGETS
