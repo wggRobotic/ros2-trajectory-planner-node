@@ -1,343 +1,377 @@
-#include <rclcpp/rclcpp.hpp>
+#include <cmath>
 #include <geometry_msgs/msg/pose.hpp>
 #include <geometry_msgs/msg/pose_array.hpp>
 #include <geometry_msgs/msg/twist.hpp>
+#include <quadruped_interfaces/srv/check_float.hpp>
+#include <rclcpp/rclcpp.hpp>
+#include <rclcpp/service.hpp>
 #include <std_msgs/msg/float32_multi_array.hpp>
-#include <vector>
-#include <cmath>
 #include <tinysplinecxx.h>
+#include <vector>
 
 using namespace std::chrono_literals;
 
-class QuadrupedTPNode : public rclcpp::Node
-{
+class QuadrupedTPNode : public rclcpp::Node {
 public:
-    QuadrupedTPNode() : Node("quadruped_tp_node")
-    {
-        this->declare_parameter<double>("step_height", 0.05);
-        this->declare_parameter<double>("step_length", 0.10);
-        this->declare_parameter<double>("robot_width", 0.07);
-        this->declare_parameter<double>("robot_length", 0.26);
-        this->declare_parameter<double>("stand_height", 0.165);
-        this->declare_parameter<double>("limb_length_hip_to_shoulder", 0.08);
+  QuadrupedTPNode() : Node("quadruped_tp_node") {
+    this->declare_parameter<double>("step_height", 0.05);
+    this->declare_parameter<double>("step_length", 0.10);
+    this->declare_parameter<double>("stand_height", 0.165);
 
-        cmd_vel_sub = this->create_subscription<geometry_msgs::msg::Twist>(
-            "/cmd_vel", 10,
-            std::bind(&QuadrupedTPNode::cmdVelCallback, this, std::placeholders::_1));
-        cmd_vel_msg = std::make_shared<geometry_msgs::msg::Twist>();
+    this->declare_parameter<double>("robot_width", 0.07);
+    this->declare_parameter<double>("robot_length", 0.26);
+    this->declare_parameter<double>("limb_length_hip_to_shoulder", 0.08);
 
-        gait_schedule_sub = this->create_subscription<std_msgs::msg::Float32MultiArray>(
-            "/gait_schedule", 10, std::bind(&QuadrupedTPNode::gaitScheduleCallback, this, std::placeholders::_1));
-        gait_schedule_msg = std::make_shared<std_msgs::msg::Float32MultiArray>();
+    cmd_vel_sub = this->create_subscription<geometry_msgs::msg::Twist>(
+        "/cmd_vel", 10,
+        std::bind(&QuadrupedTPNode::cmdVelCallback, this,
+                  std::placeholders::_1));
+    cmd_vel_msg = std::make_shared<geometry_msgs::msg::Twist>();
 
-        foot_targets_pub = this->create_publisher<geometry_msgs::msg::PoseArray>("/foot_contacts/mpc", 10);
+    gait_schedule_sub =
+        this->create_subscription<std_msgs::msg::Float32MultiArray>(
+            "/gait_schedule", 10,
+            std::bind(&QuadrupedTPNode::gaitScheduleCallback, this,
+                      std::placeholders::_1));
+    gait_schedule_msg = std::make_shared<std_msgs::msg::Float32MultiArray>();
 
-        timer = this->create_wall_timer(
-            std::chrono::milliseconds(250),
-            std::bind(&QuadrupedTPNode::timerCallback, this));
-    };
+    foot_targets_pub = this->create_publisher<geometry_msgs::msg::PoseArray>(
+        "/foot_contacts/mpc", 10);
+
+    set_step_height_service =
+        this->create_service<quadruped_interfaces::srv::CheckFloat>(
+            "set_step_height", 
+            std::bind(&QuadrupedTPNode::set_step_height, this, std::placeholders::_1, std::placeholders::_2));
+
+    set_step_width_service =
+        this->create_service<quadruped_interfaces::srv::CheckFloat>(
+            "set_step_width", 
+            std::bind(&QuadrupedTPNode::set_step_width, this, std::placeholders::_1, std::placeholders::_2));
+
+    set_stand_height_service =
+        this->create_service<quadruped_interfaces::srv::CheckFloat>(
+            "set_stand_height", 
+            std::bind(&QuadrupedTPNode::set_stand_height, this, std::placeholders::_1, std::placeholders::_2));
+
+    timer = this->create_wall_timer(
+        std::chrono::milliseconds(250),
+        std::bind(&QuadrupedTPNode::timerCallback, this));
+  };
 
 private:
-    struct Vector2D
-    {
-        double x;
-        double y;
+  void set_step_height(
+      const quadruped_interfaces::srv::CheckFloat::Request::SharedPtr request,
+      quadruped_interfaces::srv::CheckFloat::Response::SharedPtr response) {
+    double step_height = request->input;
+    this->set_parameter(rclcpp::Parameter("step_height", step_height));
+    response->result = true;
+    RCLCPP_INFO(this->get_logger(), "Step height set to: %f", step_height);
+  }
+  void set_step_width(
+      const quadruped_interfaces::srv::CheckFloat::Request::SharedPtr request,
+      quadruped_interfaces::srv::CheckFloat::Response::SharedPtr response) {
+    double step_width = request->input;
+    this->set_parameter(rclcpp::Parameter("step_width", step_width));
+    response->result = true;
+    RCLCPP_INFO(this->get_logger(), "Step width set to: %f", step_width);
+  }
+  void set_stand_height(
+      const quadruped_interfaces::srv::CheckFloat::Request::SharedPtr request,
+      quadruped_interfaces::srv::CheckFloat::Response::SharedPtr response) {
+    double stand_height = request->input;
+    this->set_parameter(rclcpp::Parameter("stand_height", stand_height));
+    response->result = true;
+    RCLCPP_INFO(this->get_logger(), "Stand height set to: %f", stand_height);
+  }
 
-        double length() const
-        {
-            return std::sqrt(x * x + y * y);
-        }
+  struct Vector2D {
+    double x;
+    double y;
 
-        Vector2D rescale(double new_length) const
-        {
-            double current_length = length();
-            if (current_length == 0.0)
-            {
-                return {0.0, 0.0};
-            }
-            double scale = new_length / current_length;
-            return {x * scale, y * scale};
-        }
-    };
+    double length() const { return std::sqrt(x * x + y * y); }
 
-    struct Vector3D
-    {
-        double x;
-        double y;
-        double z;
+    Vector2D rescale(double new_length) const {
+      double current_length = length();
+      if (current_length == 0.0) {
+        return {0.0, 0.0};
+      }
+      double scale = new_length / current_length;
+      return {x * scale, y * scale};
+    }
+  };
 
-        double length() const
-        {
-            return std::sqrt(x * x + y * y + z * z);
-        }
-    };
+  struct Vector3D {
+    double x;
+    double y;
+    double z;
 
-    void cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg)
-    {
-        if (cmd_vel_msg->linear.x == msg->linear.x &&
-            cmd_vel_msg->linear.y == msg->linear.y &&
-            cmd_vel_msg->angular.z == msg->angular.z)
-        {
-            // No change in command velocity, do not update
-            return;
-        }
-        else
-        {
-            geometry_msgs::msg::PoseArray base_pose = generateBasePosition();
-            std::array<Vector2D, 4> foot_direction_vectors = calculateFootDirectionVectors(msg);
-            std::array<std::array<Vector3D, 5>, 4> foot_target_positions = calculateFootTargetPositions(foot_direction_vectors, base_pose);
-            generateSplines(foot_target_positions);
+    double length() const { return std::sqrt(x * x + y * y + z * z); }
+  };
 
-            cmd_vel_msg = msg;
-        }
+  void cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg) {
+    if (cmd_vel_msg->linear.x == msg->linear.x &&
+        cmd_vel_msg->linear.y == msg->linear.y &&
+        cmd_vel_msg->angular.z == msg->angular.z) {
+      // No change in command velocity, do not update
+      return;
+    } else {
+      geometry_msgs::msg::PoseArray base_pose = generateBasePosition();
+      std::array<Vector2D, 4> foot_direction_vectors =
+          calculateFootDirectionVectors(msg);
+      std::array<std::array<Vector3D, 5>, 4> foot_target_positions =
+          calculateFootTargetPositions(foot_direction_vectors, base_pose);
+      generateSplines(foot_target_positions);
+
+      cmd_vel_msg = msg;
+    }
+  }
+
+  void
+  gaitScheduleCallback(const std_msgs::msg::Float32MultiArray::SharedPtr msg) {
+    geometry_msgs::msg::PoseArray foot_targets;
+    foot_targets.header.stamp = this->now();
+
+    for (size_t leg_id = 0; leg_id < splines.size(); ++leg_id) {
+      tinyspline::real u = static_cast<tinyspline::real>(msg->data[leg_id]);
+      std::vector<tinyspline::real> result = splines[leg_id].eval(u).result();
+
+      geometry_msgs::msg::Pose pose;
+      pose.position.x = result[0];
+      pose.position.y = result[1];
+      pose.position.z = result[2];
+      foot_targets.poses.push_back(pose);
     }
 
-    void gaitScheduleCallback(const std_msgs::msg::Float32MultiArray::SharedPtr msg)
-    {
-        geometry_msgs::msg::PoseArray foot_targets;
-        foot_targets.header.stamp = this->now();
+    foot_targets_pub->publish(foot_targets);
+    foot_targets.poses.clear();
 
-            for (size_t leg_id = 0; leg_id < splines.size(); ++leg_id)
-            {
-                tinyspline::real u = static_cast<tinyspline::real> (msg->data[leg_id]);
-                std::vector<tinyspline::real> result = splines[leg_id].eval(u).result();
+    gait_schedule_msg = msg;
+  }
 
-                geometry_msgs::msg::Pose pose;
-                pose.position.x = result[0];
-                pose.position.y = result[1];
-                pose.position.z = result[2];
-                foot_targets.poses.push_back(pose);
-            }
+  geometry_msgs::msg::PoseArray generateBasePosition() {
+    double limb_length_hip_to_shoulder =
+        this->get_parameter("limb_length_hip_to_shoulder").as_double();
+    double robot_length = this->get_parameter("robot_length").as_double();
+    double robot_width = this->get_parameter("robot_width").as_double();
+    double stand_height = this->get_parameter("stand_height").as_double();
 
-            foot_targets_pub->publish(foot_targets);
-            foot_targets.poses.clear();
-        
+    geometry_msgs::msg::PoseArray foot_targets;
+    foot_targets.header.stamp = this->now();
+    foot_targets.header.frame_id = "base_link";
 
-        gait_schedule_msg = msg;
+    geometry_msgs::msg::Pose pose_fl;
+    pose_fl.position.x = robot_length / 2;
+    pose_fl.position.y = robot_width / 2 + limb_length_hip_to_shoulder;
+    pose_fl.position.z = -stand_height;
+    foot_targets.poses.push_back(pose_fl);
+
+    geometry_msgs::msg::Pose pose_fr;
+    pose_fr.position.x = robot_length / 2;
+    pose_fr.position.y = -robot_width / 2 - limb_length_hip_to_shoulder;
+    pose_fr.position.z = -stand_height;
+    foot_targets.poses.push_back(pose_fr);
+
+    geometry_msgs::msg::Pose pose_bl;
+    pose_bl.position.x = -robot_length / 2;
+    pose_bl.position.y = robot_width / 2 + limb_length_hip_to_shoulder;
+    pose_bl.position.z = -stand_height;
+    foot_targets.poses.push_back(pose_bl);
+
+    geometry_msgs::msg::Pose pose_br;
+    pose_br.position.x = -robot_length / 2;
+    pose_br.position.y = -robot_width / 2 - limb_length_hip_to_shoulder;
+    pose_br.position.z = -stand_height;
+    foot_targets.poses.push_back(pose_br);
+
+    return foot_targets;
+  }
+
+  std::array<Vector2D, 4> calculateFootDirectionVectors(
+      const geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg) {
+    // Calculate Foot Direction Vector based on the twist message
+    std::array<Vector2D, 4> foot_direction_vectors;
+    double robot_length = this->get_parameter("robot_length").as_double();
+    double robot_width = this->get_parameter("robot_width").as_double();
+    double limb_length_hip_to_shoulder =
+        this->get_parameter("limb_length_hip_to_shoulder").as_double();
+
+    for (size_t i = 0; i < foot_direction_vectors.size(); i++) {
+      foot_direction_vectors[i].x = cmd_vel_msg->linear.x;
+      foot_direction_vectors[i].y = cmd_vel_msg->linear.y;
     }
 
-    geometry_msgs::msg::PoseArray generateBasePosition()
-    {
-        double limb_length_hip_to_shoulder = this->get_parameter("limb_length_hip_to_shoulder").as_double();
-        double robot_length = this->get_parameter("robot_length").as_double();
-        double robot_width = this->get_parameter("robot_width").as_double();
-        double stand_height = this->get_parameter("stand_height").as_double();
+    if (cmd_vel_msg->angular.z != 0.0) {
+      double rotation_angle = std::atan2(
+          robot_width / 2 + limb_length_hip_to_shoulder, robot_length / 2);
+      double radius =
+          std::sqrt(std::pow(robot_length / 2, 2) +
+                    std::pow(robot_width / 2 + limb_length_hip_to_shoulder, 2));
+      double delta_x =
+          cmd_vel_msg->angular.z * std::cos(rotation_angle) * radius;
+      double delta_y =
+          cmd_vel_msg->angular.z * std::sin(rotation_angle) * radius;
 
-        geometry_msgs::msg::PoseArray foot_targets;
-        foot_targets.header.stamp = this->now();
-        foot_targets.header.frame_id = "base_link";
-
-        geometry_msgs::msg::Pose pose_fl;
-        pose_fl.position.x = robot_length / 2;
-        pose_fl.position.y = robot_width / 2 + limb_length_hip_to_shoulder;
-        pose_fl.position.z = -stand_height;
-        foot_targets.poses.push_back(pose_fl);
-
-        geometry_msgs::msg::Pose pose_fr;
-        pose_fr.position.x = robot_length / 2;
-        pose_fr.position.y = -robot_width / 2 - limb_length_hip_to_shoulder;
-        pose_fr.position.z = -stand_height;
-        foot_targets.poses.push_back(pose_fr);
-
-        geometry_msgs::msg::Pose pose_bl;
-        pose_bl.position.x = -robot_length / 2;
-        pose_bl.position.y = robot_width / 2 + limb_length_hip_to_shoulder;
-        pose_bl.position.z = -stand_height;
-        foot_targets.poses.push_back(pose_bl);
-
-        geometry_msgs::msg::Pose pose_br;
-        pose_br.position.x = -robot_length / 2;
-        pose_br.position.y = -robot_width / 2 - limb_length_hip_to_shoulder;
-        pose_br.position.z = -stand_height;
-        foot_targets.poses.push_back(pose_br);
-
-        return foot_targets;
+      for (size_t i = 0; i < foot_direction_vectors.size(); i++) {
+        switch (i) {
+        case 0: // Front Left
+          foot_direction_vectors[i].x -= delta_x;
+          foot_direction_vectors[i].y += delta_y;
+          break;
+        case 1: // Front Right
+          foot_direction_vectors[i].x += delta_x;
+          foot_direction_vectors[i].y += delta_y;
+          break;
+        case 2: // Back Left
+          foot_direction_vectors[i].x -= delta_x;
+          foot_direction_vectors[i].y -= delta_y;
+          break;
+        case 3: // Back Right
+          foot_direction_vectors[i].x += delta_x;
+          foot_direction_vectors[i].y -= delta_y;
+          break;
+        }
+      }
     }
 
-    std::array<Vector2D, 4> calculateFootDirectionVectors(const geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg)
-    {
-        // Calculate Foot Direction Vector based on the twist message
-        std::array<Vector2D, 4> foot_direction_vectors;
-        double robot_length = this->get_parameter("robot_length").as_double();
-        double robot_width = this->get_parameter("robot_width").as_double();
-        double limb_length_hip_to_shoulder = this->get_parameter("limb_length_hip_to_shoulder").as_double();
+    return foot_direction_vectors;
+  }
 
-        for (size_t i = 0; i < foot_direction_vectors.size(); i++)
-        {
-            foot_direction_vectors[i].x = cmd_vel_msg->linear.x;
-            foot_direction_vectors[i].y = cmd_vel_msg->linear.y;
-        }
+  std::array<std::array<Vector3D, 5>, 4> calculateFootTargetPositions(
+      const std::array<Vector2D, 4> foot_direction_vectors,
+      const geometry_msgs::msg::PoseArray base_pose) {
+    // Calculate foot target positions based on the foot direction vectors
+    double step_height = this->get_parameter("step_height").as_double();
+    double step_length = this->get_parameter("step_length").as_double();
+    // Define foot target positions for each leg: [start, mid (lifted), end]
+    std::array<std::array<Vector3D, 5>, 4> foot_target_positions{};
 
-        if (cmd_vel_msg->angular.z != 0.0)
-        {
-            double rotation_angle = std::atan2(robot_width / 2 + limb_length_hip_to_shoulder, robot_length / 2);
-            double radius = std::sqrt(std::pow(robot_length / 2, 2) + std::pow(robot_width / 2 + limb_length_hip_to_shoulder, 2));
-            double delta_x = cmd_vel_msg->angular.z * std::cos(rotation_angle) * radius;
-            double delta_y = cmd_vel_msg->angular.z * std::sin(rotation_angle) * radius;
-
-            for (size_t i = 0; i < foot_direction_vectors.size(); i++)
-            {
-                switch (i)
-                {
-                case 0: // Front Left
-                    foot_direction_vectors[i].x -= delta_x;
-                    foot_direction_vectors[i].y += delta_y;
-                    break;
-                case 1: // Front Right
-                    foot_direction_vectors[i].x += delta_x;
-                    foot_direction_vectors[i].y += delta_y;
-                    break;
-                case 2: // Back Left
-                    foot_direction_vectors[i].x -= delta_x;
-                    foot_direction_vectors[i].y -= delta_y;
-                    break;
-                case 3: // Back Right
-                    foot_direction_vectors[i].x += delta_x;
-                    foot_direction_vectors[i].y -= delta_y;
-                    break;
-                }
-            }
-        }
-
-        return foot_direction_vectors;
+    // Check if the foot direction vectors have the same length
+    if (foot_direction_vectors.size() != 4 || base_pose.poses.size() != 4) {
+      RCLCPP_ERROR(this->get_logger(), "Foot direction vectors or base pose "
+                                       "does not have the correct size.");
+      return {};
     }
 
-    std::array<std::array<Vector3D, 5>, 4> calculateFootTargetPositions(const std::array<Vector2D, 4> foot_direction_vectors, const geometry_msgs::msg::PoseArray base_pose)
-    {
-        // Calculate foot target positions based on the foot direction vectors
-        double step_height = this->get_parameter("step_height").as_double();
-        double step_length = this->get_parameter("step_length").as_double();
-        // Define foot target positions for each leg: [start, mid (lifted), end]
-        std::array<std::array<Vector3D, 5>, 4> foot_target_positions{};
+    int max_id = 0;
+    double max_length = foot_direction_vectors[0].length();
+    bool all_equal = true;
+    const double epsilon = 1e-6; // Tolerance for floating point comparison
+    std::array<Vector2D, 4> resized_foot_direction_vectors;
 
-        // Check if the foot direction vectors have the same length
-        if (foot_direction_vectors.size() != 4 || base_pose.poses.size() != 4)
-        {
-            RCLCPP_ERROR(this->get_logger(), "Foot direction vectors or base pose does not have the correct size.");
-            return {};
-        }
-
-        int max_id = 0;
-        double max_length = foot_direction_vectors[0].length();
-        bool all_equal = true;
-        const double epsilon = 1e-6; // Tolerance for floating point comparison
-        std::array<Vector2D, 4> resized_foot_direction_vectors;
-
-        for (size_t i = 1; i < foot_direction_vectors.size(); i++)
-        {
-            double len = foot_direction_vectors[i].length();
-            if (std::abs(len - max_length) > epsilon)
-            {
-                all_equal = false;
-            }
-            if (len > max_length)
-            {
-                max_length = len;
-                max_id = i;
-            }
-        }
-
-        if (all_equal)
-        {
-            // All vectors have (almost) the same length
-            // Do something if needed
-
-            for (size_t i = 0; i < foot_direction_vectors.size(); i++)
-            {
-                resized_foot_direction_vectors[i] = foot_direction_vectors[i].rescale(step_length / 2);
-            }
-        }
-        else
-        {
-            // max_id is the index of the vector with the maximum length
-
-            std::array<double, 4> scaling_factors;
-            for (size_t i = 0; i < foot_direction_vectors.size(); i++)
-            {
-                scaling_factors[i] = foot_direction_vectors[i].length() / foot_direction_vectors[max_id].length();
-            }
-
-            for (size_t i = 0; i < foot_direction_vectors.size(); i++)
-            {
-                resized_foot_direction_vectors[i] = foot_direction_vectors[i].rescale(step_length / 2 * scaling_factors[i]);
-            }
-        }
-        for (size_t leg_id = 0; leg_id < foot_target_positions.size(); leg_id++)
-        {
-            foot_target_positions[leg_id][0] = {
-                // Start of support phase
-                base_pose.poses[leg_id].position.x + resized_foot_direction_vectors[leg_id].x,
-                base_pose.poses[leg_id].position.y + resized_foot_direction_vectors[leg_id].y,
-                base_pose.poses[leg_id].position.z};
-
-            foot_target_positions[leg_id][1] = {
-                // Midpoint of support phase
-                base_pose.poses[leg_id].position.x,
-                base_pose.poses[leg_id].position.y,
-                base_pose.poses[leg_id].position.z};
-
-            foot_target_positions[leg_id][2] = {
-                // End of support phase / Start of swing phase
-                base_pose.poses[leg_id].position.x - resized_foot_direction_vectors[leg_id].x,
-                base_pose.poses[leg_id].position.y - resized_foot_direction_vectors[leg_id].y,
-                base_pose.poses[leg_id].position.z};
-
-            foot_target_positions[leg_id][3] = {
-                // Midpoint of swing phase
-                base_pose.poses[leg_id].position.x,
-                base_pose.poses[leg_id].position.y,
-                base_pose.poses[leg_id].position.z + step_height};
-
-            foot_target_positions[leg_id][4] = {
-                // End of swing phase
-                base_pose.poses[leg_id].position.x + resized_foot_direction_vectors[leg_id].x,
-                base_pose.poses[leg_id].position.y + resized_foot_direction_vectors[leg_id].y,
-                base_pose.poses[leg_id].position.z};
-        }
-
-        return foot_target_positions;
+    for (size_t i = 1; i < foot_direction_vectors.size(); i++) {
+      double len = foot_direction_vectors[i].length();
+      if (std::abs(len - max_length) > epsilon) {
+        all_equal = false;
+      }
+      if (len > max_length) {
+        max_length = len;
+        max_id = i;
+      }
     }
 
-    void generateSplines(const std::array<std::array<Vector3D, 5>, 4> &foot_target_positions)
-    {
-        splines.clear();
-        for (size_t leg_id = 0; leg_id < foot_target_positions.size(); ++leg_id)
-        {
-            // Prepare control points for this leg
-            std::vector<tinyspline::real> ctrlp;
-            for (const auto &pt : foot_target_positions[leg_id])
-            {
-                ctrlp.push_back(pt.x);
-                ctrlp.push_back(pt.y);
-                ctrlp.push_back(pt.z);
-            }
+    if (all_equal) {
+      // All vectors have (almost) the same length
+      // Do something if needed
 
-            // Create a cubic spline with 5 control points in 3D
-            tinyspline::BSpline spline = tinyspline::BSpline::interpolateCubicNatural(ctrlp,3); // 3D points
+      for (size_t i = 0; i < foot_direction_vectors.size(); i++) {
+        resized_foot_direction_vectors[i] =
+            foot_direction_vectors[i].rescale(step_length / 2);
+      }
+    } else {
+      // max_id is the index of the vector with the maximum length
 
+      std::array<double, 4> scaling_factors;
+      for (size_t i = 0; i < foot_direction_vectors.size(); i++) {
+        scaling_factors[i] = foot_direction_vectors[i].length() /
+                             foot_direction_vectors[max_id].length();
+      }
 
-            splines.push_back(spline);
-        }
+      for (size_t i = 0; i < foot_direction_vectors.size(); i++) {
+        resized_foot_direction_vectors[i] = foot_direction_vectors[i].rescale(
+            step_length / 2 * scaling_factors[i]);
+      }
+    }
+    for (size_t leg_id = 0; leg_id < foot_target_positions.size(); leg_id++) {
+      foot_target_positions[leg_id][0] = {
+          // Start of support phase
+          base_pose.poses[leg_id].position.x +
+              resized_foot_direction_vectors[leg_id].x,
+          base_pose.poses[leg_id].position.y +
+              resized_foot_direction_vectors[leg_id].y,
+          base_pose.poses[leg_id].position.z};
+
+      foot_target_positions[leg_id][1] = {// Midpoint of support phase
+                                          base_pose.poses[leg_id].position.x,
+                                          base_pose.poses[leg_id].position.y,
+                                          base_pose.poses[leg_id].position.z};
+
+      foot_target_positions[leg_id][2] = {
+          // End of support phase / Start of swing phase
+          base_pose.poses[leg_id].position.x -
+              resized_foot_direction_vectors[leg_id].x,
+          base_pose.poses[leg_id].position.y -
+              resized_foot_direction_vectors[leg_id].y,
+          base_pose.poses[leg_id].position.z};
+
+      foot_target_positions[leg_id][3] = {
+          // Midpoint of swing phase
+          base_pose.poses[leg_id].position.x,
+          base_pose.poses[leg_id].position.y,
+          base_pose.poses[leg_id].position.z + step_height};
+
+      foot_target_positions[leg_id][4] = {
+          // End of swing phase
+          base_pose.poses[leg_id].position.x +
+              resized_foot_direction_vectors[leg_id].x,
+          base_pose.poses[leg_id].position.y +
+              resized_foot_direction_vectors[leg_id].y,
+          base_pose.poses[leg_id].position.z};
     }
 
-    void timerCallback()
-    {
-       
-    }
+    return foot_target_positions;
+  }
 
-    rclcpp::TimerBase::SharedPtr timer;
-    rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr gait_schedule_sub;
-    std_msgs::msg::Float32MultiArray::SharedPtr gait_schedule_msg;
-    rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_sub;
-    geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg;
-    rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr foot_targets_pub;
-    std::vector<tinyspline::BSpline> splines;
+  void generateSplines(
+      const std::array<std::array<Vector3D, 5>, 4> &foot_target_positions) {
+    splines.clear();
+    for (size_t leg_id = 0; leg_id < foot_target_positions.size(); ++leg_id) {
+      // Prepare control points for this leg
+      std::vector<tinyspline::real> ctrlp;
+      for (const auto &pt : foot_target_positions[leg_id]) {
+        ctrlp.push_back(pt.x);
+        ctrlp.push_back(pt.y);
+        ctrlp.push_back(pt.z);
+      }
+
+      // Create a cubic spline with 5 control points in 3D
+      tinyspline::BSpline spline =
+          tinyspline::BSpline::interpolateCubicNatural(ctrlp, 3); // 3D points
+
+      splines.push_back(spline);
+    }
+  }
+
+  void timerCallback() {}
+
+  rclcpp::TimerBase::SharedPtr timer;
+  rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr
+      gait_schedule_sub;
+  std_msgs::msg::Float32MultiArray::SharedPtr gait_schedule_msg;
+  rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_sub;
+  geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg;
+  rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr foot_targets_pub;
+  std::vector<tinyspline::BSpline> splines;
+  rclcpp::Service<quadruped_interfaces::srv::CheckFloat>::SharedPtr
+      set_step_height_service;
+  rclcpp::Service<quadruped_interfaces::srv::CheckFloat>::SharedPtr
+      set_step_width_service;
+  rclcpp::Service<quadruped_interfaces::srv::CheckFloat>::SharedPtr
+      set_stand_height_service;
 };
 
-int main(int argc, char **argv)
-{
-    rclcpp::init(argc, argv);
-    rclcpp::spin(std::make_shared<QuadrupedTPNode>());
-    rclcpp::shutdown();
-    return 0;
+int main(int argc, char **argv) {
+  rclcpp::init(argc, argv);
+  rclcpp::spin(std::make_shared<QuadrupedTPNode>());
+  rclcpp::shutdown();
+  return 0;
 }
