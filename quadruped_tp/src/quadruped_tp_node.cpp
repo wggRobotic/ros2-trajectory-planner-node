@@ -3,6 +3,7 @@
 #include <geometry_msgs/msg/pose_array.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <quadruped_interfaces/srv/check_float.hpp>
+#include <rclcpp/logging.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp/service.hpp>
 #include <std_msgs/msg/float32_multi_array.hpp>
@@ -21,6 +22,14 @@ public:
     this->declare_parameter<double>("robot_width", 0.07);
     this->declare_parameter<double>("robot_length", 0.26);
     this->declare_parameter<double>("limb_length_hip_to_shoulder", 0.08);
+
+    // Initialize parameter values as class attributes
+    step_height_ = this->get_parameter("step_height").as_double();
+    step_length_ = this->get_parameter("step_length").as_double();
+    stand_height_ = this->get_parameter("stand_height").as_double();
+    robot_width_ = this->get_parameter("robot_width").as_double();
+    robot_length_ = this->get_parameter("robot_length").as_double();
+    limb_length_hip_to_shoulder_ = this->get_parameter("limb_length_hip_to_shoulder").as_double();
 
     cmd_vel_sub = this->create_subscription<geometry_msgs::msg::Twist>(
         "/cmd_vel", 10,
@@ -62,26 +71,36 @@ private:
   void set_step_height(
       const quadruped_interfaces::srv::CheckFloat::Request::SharedPtr request,
       quadruped_interfaces::srv::CheckFloat::Response::SharedPtr response) {
-    double step_height = request->input;
-    this->set_parameter(rclcpp::Parameter("step_height", step_height));
+    step_height_ = request->input;
+    if (step_height_ > stand_height_) {
+      RCLCPP_ERROR(this->get_logger(), "Step height cannot be greater than stand height.");
+      response->result = false;
+      return;
+    }
+    this->set_parameter(rclcpp::Parameter("step_height", step_height_));
     response->result = true;
-    RCLCPP_INFO(this->get_logger(), "Step height set to: %f", step_height);
+    RCLCPP_INFO(this->get_logger(), "Step height set to: %f", step_height_);
   }
   void set_step_width(
       const quadruped_interfaces::srv::CheckFloat::Request::SharedPtr request,
       quadruped_interfaces::srv::CheckFloat::Response::SharedPtr response) {
-    double step_width = request->input;
-    this->set_parameter(rclcpp::Parameter("step_width", step_width));
+    step_length_ = request->input;
+    this->set_parameter(rclcpp::Parameter("step_length", step_length_));
     response->result = true;
-    RCLCPP_INFO(this->get_logger(), "Step width set to: %f", step_width);
+    RCLCPP_INFO(this->get_logger(), "Step width set to: %f", step_length_);
   }
   void set_stand_height(
       const quadruped_interfaces::srv::CheckFloat::Request::SharedPtr request,
       quadruped_interfaces::srv::CheckFloat::Response::SharedPtr response) {
-    double stand_height = request->input;
-    this->set_parameter(rclcpp::Parameter("stand_height", stand_height));
+    stand_height_ = request->input;
+    if (stand_height_ < step_height_) {
+      RCLCPP_ERROR(this->get_logger(), "Stand height cannot be less than step height.");
+      response->result = false;
+      return;
+    }
+    this->set_parameter(rclcpp::Parameter("stand_height", stand_height_));
     response->result = true;
-    RCLCPP_INFO(this->get_logger(), "Stand height set to: %f", stand_height);
+    RCLCPP_INFO(this->get_logger(), "Stand height set to: %f", stand_height_);
   }
 
   struct Vector2D {
@@ -149,38 +168,32 @@ private:
   }
 
   geometry_msgs::msg::PoseArray generateBasePosition() {
-    double limb_length_hip_to_shoulder =
-        this->get_parameter("limb_length_hip_to_shoulder").as_double();
-    double robot_length = this->get_parameter("robot_length").as_double();
-    double robot_width = this->get_parameter("robot_width").as_double();
-    double stand_height = this->get_parameter("stand_height").as_double();
-
     geometry_msgs::msg::PoseArray foot_targets;
     foot_targets.header.stamp = this->now();
     foot_targets.header.frame_id = "base_link";
 
     geometry_msgs::msg::Pose pose_fl;
-    pose_fl.position.x = robot_length / 2;
-    pose_fl.position.y = robot_width / 2 + limb_length_hip_to_shoulder;
-    pose_fl.position.z = -stand_height;
+    pose_fl.position.x = robot_length_ / 2;
+    pose_fl.position.y = robot_width_ / 2 + limb_length_hip_to_shoulder_;
+    pose_fl.position.z = -stand_height_;
     foot_targets.poses.push_back(pose_fl);
 
     geometry_msgs::msg::Pose pose_fr;
-    pose_fr.position.x = robot_length / 2;
-    pose_fr.position.y = -robot_width / 2 - limb_length_hip_to_shoulder;
-    pose_fr.position.z = -stand_height;
+    pose_fr.position.x = robot_length_ / 2;
+    pose_fr.position.y = -robot_width_ / 2 - limb_length_hip_to_shoulder_;
+    pose_fr.position.z = -stand_height_;
     foot_targets.poses.push_back(pose_fr);
 
     geometry_msgs::msg::Pose pose_bl;
-    pose_bl.position.x = -robot_length / 2;
-    pose_bl.position.y = robot_width / 2 + limb_length_hip_to_shoulder;
-    pose_bl.position.z = -stand_height;
+    pose_bl.position.x = -robot_length_ / 2;
+    pose_bl.position.y = robot_width_ / 2 + limb_length_hip_to_shoulder_;
+    pose_bl.position.z = -stand_height_;
     foot_targets.poses.push_back(pose_bl);
 
     geometry_msgs::msg::Pose pose_br;
-    pose_br.position.x = -robot_length / 2;
-    pose_br.position.y = -robot_width / 2 - limb_length_hip_to_shoulder;
-    pose_br.position.z = -stand_height;
+    pose_br.position.x = -robot_length_ / 2;
+    pose_br.position.y = -robot_width_ / 2 - limb_length_hip_to_shoulder_;
+    pose_br.position.z = -stand_height_;
     foot_targets.poses.push_back(pose_br);
 
     return foot_targets;
@@ -190,10 +203,6 @@ private:
       const geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg) {
     // Calculate Foot Direction Vector based on the twist message
     std::array<Vector2D, 4> foot_direction_vectors;
-    double robot_length = this->get_parameter("robot_length").as_double();
-    double robot_width = this->get_parameter("robot_width").as_double();
-    double limb_length_hip_to_shoulder =
-        this->get_parameter("limb_length_hip_to_shoulder").as_double();
 
     for (size_t i = 0; i < foot_direction_vectors.size(); i++) {
       foot_direction_vectors[i].x = cmd_vel_msg->linear.x;
@@ -202,10 +211,10 @@ private:
 
     if (cmd_vel_msg->angular.z != 0.0) {
       double rotation_angle = std::atan2(
-          robot_width / 2 + limb_length_hip_to_shoulder, robot_length / 2);
+          robot_width_ / 2 + limb_length_hip_to_shoulder_, robot_length_ / 2);
       double radius =
-          std::sqrt(std::pow(robot_length / 2, 2) +
-                    std::pow(robot_width / 2 + limb_length_hip_to_shoulder, 2));
+          std::sqrt(std::pow(robot_length_ / 2, 2) +
+                    std::pow(robot_width_ / 2 + limb_length_hip_to_shoulder_, 2));
       double delta_x =
           cmd_vel_msg->angular.z * std::cos(rotation_angle) * radius;
       double delta_y =
@@ -240,8 +249,6 @@ private:
       const std::array<Vector2D, 4> foot_direction_vectors,
       const geometry_msgs::msg::PoseArray base_pose) {
     // Calculate foot target positions based on the foot direction vectors
-    double step_height = this->get_parameter("step_height").as_double();
-    double step_length = this->get_parameter("step_length").as_double();
     // Define foot target positions for each leg: [start, mid (lifted), end]
     std::array<std::array<Vector3D, 5>, 4> foot_target_positions{};
 
@@ -275,7 +282,7 @@ private:
 
       for (size_t i = 0; i < foot_direction_vectors.size(); i++) {
         resized_foot_direction_vectors[i] =
-            foot_direction_vectors[i].rescale(step_length / 2);
+            foot_direction_vectors[i].rescale(step_length_ / 2);
       }
     } else {
       // max_id is the index of the vector with the maximum length
@@ -288,7 +295,7 @@ private:
 
       for (size_t i = 0; i < foot_direction_vectors.size(); i++) {
         resized_foot_direction_vectors[i] = foot_direction_vectors[i].rescale(
-            step_length / 2 * scaling_factors[i]);
+            step_length_ / 2 * scaling_factors[i]);
       }
     }
     for (size_t leg_id = 0; leg_id < foot_target_positions.size(); leg_id++) {
@@ -317,7 +324,7 @@ private:
           // Midpoint of swing phase
           base_pose.poses[leg_id].position.x,
           base_pose.poses[leg_id].position.y,
-          base_pose.poses[leg_id].position.z + step_height};
+          base_pose.poses[leg_id].position.z + step_height_};
 
       foot_target_positions[leg_id][4] = {
           // End of swing phase
@@ -352,6 +359,14 @@ private:
   }
 
   void timerCallback() {}
+
+  // Parameter attributes
+  double step_height_;
+  double step_length_;
+  double stand_height_;
+  double robot_width_;
+  double robot_length_;
+  double limb_length_hip_to_shoulder_;
 
   rclcpp::TimerBase::SharedPtr timer;
   rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr
