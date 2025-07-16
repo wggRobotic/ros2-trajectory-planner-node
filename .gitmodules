@@ -1,3 +1,6 @@
 [submodule "quadruped_tp/lib/tinyspline"]
 	path = quadruped_tp/lib/tinyspline
 	url = https://github.com/msteinbeck/tinyspline.git
+[submodule "ros2-quadruped-interfaces"]
+	path = ros2-quadruped-interfaces
+	url = https://github.com/wggRobotic/ros2-quadruped-interfaces.git
