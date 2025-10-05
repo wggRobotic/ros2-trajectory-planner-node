@@ -17,7 +17,7 @@ public:
   QuadrupedTPNode() : Node("quadruped_tp_node") {
     this->declare_parameter<double>("step_height", 0.05);
     this->declare_parameter<double>("step_length", 0.10);
-    this->declare_parameter<double>("stand_height", 0.165);
+    this->declare_parameter<double>("stand_height", 0.20);
 
     this->declare_parameter<double>("robot_width", 0.07);
     this->declare_parameter<double>("robot_length", 0.26);
@@ -173,26 +173,26 @@ private:
     foot_targets.header.frame_id = "base_link";
 
     geometry_msgs::msg::Pose pose_fl;
-    pose_fl.position.x = robot_length_ / 2;
-    pose_fl.position.y = robot_width_ / 2 + limb_length_hip_to_shoulder_;
+    pose_fl.position.x = robot_length_ / 2 + 0.025;
+    pose_fl.position.y = robot_width_ / 2 + limb_length_hip_to_shoulder_ + 0.025;
     pose_fl.position.z = -stand_height_;
     foot_targets.poses.push_back(pose_fl);
 
     geometry_msgs::msg::Pose pose_fr;
-    pose_fr.position.x = robot_length_ / 2;
-    pose_fr.position.y = -robot_width_ / 2 - limb_length_hip_to_shoulder_;
+    pose_fr.position.x = robot_length_ / 2 + 0.025;
+    pose_fr.position.y = -robot_width_ / 2 - limb_length_hip_to_shoulder_ - 0.025;
     pose_fr.position.z = -stand_height_;
     foot_targets.poses.push_back(pose_fr);
 
     geometry_msgs::msg::Pose pose_bl;
     pose_bl.position.x = -robot_length_ / 2;
-    pose_bl.position.y = robot_width_ / 2 + limb_length_hip_to_shoulder_;
+    pose_bl.position.y = robot_width_ / 2 + limb_length_hip_to_shoulder_ + 0.025;
     pose_bl.position.z = -stand_height_;
     foot_targets.poses.push_back(pose_bl);
 
     geometry_msgs::msg::Pose pose_br;
     pose_br.position.x = -robot_length_ / 2;
-    pose_br.position.y = -robot_width_ / 2 - limb_length_hip_to_shoulder_;
+    pose_br.position.y = -robot_width_ / 2 - limb_length_hip_to_shoulder_ - 0.025;
     pose_br.position.z = -stand_height_;
     foot_targets.poses.push_back(pose_br);
 
