@@ -1,3 +1,4 @@
+#include "std_msgs/msg/float32_multi_array.hpp"
 #include "std_srvs/srv/set_bool.hpp"
 #include <cmath>
 #include <geometry_msgs/msg/pose.hpp>
@@ -48,10 +49,12 @@ public:
     foot_targets_pub = this->create_publisher<geometry_msgs::msg::PoseArray>(
         "/foot_contacts/mpc", 10);
 
-    activate_paw_srv = this->create_service<std_srvs::srv::SetBool>(
+    activate_give_paw_srv = this->create_service<std_srvs::srv::SetBool>(
         "/activate_paw",
         std::bind(&QuadrupedTPNode::activatePawCallback, this,
                   std::placeholders::_1, std::placeholders::_2));
+
+    locomotion_activated = true;
 
     timer = this->create_wall_timer(
         std::chrono::milliseconds(250),
@@ -88,6 +91,7 @@ private:
       std::shared_ptr<std_srvs::srv::SetBool::Response> response) {
         if(request->data){
           locomotion_activated = false;
+          foot_targets_pub->publish(generateGivePawPosition());
           // sit down and get paw
         }else{
           locomotion_activated = true;
@@ -142,6 +146,38 @@ private:
     foot_targets.poses.clear();
 
     gait_schedule_msg = msg;
+  }
+
+  geometry_msgs::msg::PoseArray generateGivePawPosition() {
+    geometry_msgs::msg::PoseArray foot_targets;
+    foot_targets.header.stamp = this->now();
+    foot_targets.header.frame_id = "base_link";
+
+    geometry_msgs::msg::Pose pose_fl;
+    pose_fl.position.x = 0.34;
+    pose_fl.position.y = 0.10;
+    pose_fl.position.z = -0.10;
+    foot_targets.poses.push_back(pose_fl);
+
+    geometry_msgs::msg::Pose pose_fr;
+    pose_fr.position.x = 0.10;
+    pose_fr.position.y = -0.02;
+    pose_fr.position.z = -0.26;
+    foot_targets.poses.push_back(pose_fr);
+
+    geometry_msgs::msg::Pose pose_bl;
+    pose_bl.position.x = -0.07;
+    pose_bl.position.y = 0.10;
+    pose_bl.position.z = -0.16;
+    foot_targets.poses.push_back(pose_bl);
+
+    geometry_msgs::msg::Pose pose_br;
+    pose_br.position.x = -0.07;
+    pose_br.position.y = -0.10;
+    pose_br.position.z = -0.16;
+    foot_targets.poses.push_back(pose_br);
+
+    return foot_targets;
   }
 
   geometry_msgs::msg::PoseArray generateBasePosition() {
@@ -350,14 +386,19 @@ private:
   double limb_length_hip_to_shoulder_;
 
   rclcpp::TimerBase::SharedPtr timer;
+
   rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr
       gait_schedule_sub;
   std_msgs::msg::Float32MultiArray::SharedPtr gait_schedule_msg;
+
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_sub;
   geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg;
+
   rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr foot_targets_pub;
   std::vector<tinyspline::BSpline> splines;
-  rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr activate_paw_srv;
+
+  rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr activate_give_paw_srv;
+  geometry_msgs::msg::PoseArray::SharedPtr give_paw_msg;
 
   bool locomotion_activated;
 };
