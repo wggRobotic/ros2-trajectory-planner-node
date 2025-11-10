@@ -263,7 +263,10 @@ void QuadrupedTPNode::generateSplines(
         // === Segment 0: hinten -> mitte (aufsteigen)
         {
             SegmentCoeffs seg{};
-            auto cx = computeCubicWithVel(p0.x, 0.0, p1.x, v_mid.x, T);
+            auto cx = computeCubicWithVel(
+              
+              
+              .x, 0.0, p1.x, v_mid.x, T);
             auto cy = computeCubicWithVel(p0.y, 0.0, p1.y, v_mid.y, T);
             auto cz = computeCubicWithVel(p0.z, 0.0, p1.z, v_mid.z, T);
             for (size_t k = 0; k < 4; ++k) {
