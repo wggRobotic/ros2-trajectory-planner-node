@@ -17,25 +17,25 @@ geometry_msgs::msg::PoseArray Calculator::generateBasePosition() const {
   foot_targets.header.frame_id = "base_link";
 
   geometry_msgs::msg::Pose pose_fl;
-  pose_fl.position.x = robot_length_ / 2 + 0.025;
+  pose_fl.position.x = robot_length_ / 2 + 0.015;
   pose_fl.position.y = robot_width_ / 2 + limb_length_hip_to_shoulder_ + 0.025;
   pose_fl.position.z = -stand_height_;
   foot_targets.poses.push_back(pose_fl);
 
   geometry_msgs::msg::Pose pose_fr;
-  pose_fr.position.x = robot_length_ / 2 + 0.025;
+  pose_fr.position.x = robot_length_ / 2 + 0.015;
   pose_fr.position.y = -robot_width_ / 2 - limb_length_hip_to_shoulder_ - 0.025;
   pose_fr.position.z = -stand_height_;
   foot_targets.poses.push_back(pose_fr);
 
   geometry_msgs::msg::Pose pose_bl;
-  pose_bl.position.x = -robot_length_ / 2;
+  pose_bl.position.x = -robot_length_ / 2 - 0.035;
   pose_bl.position.y = robot_width_ / 2 + limb_length_hip_to_shoulder_ + 0.025;
   pose_bl.position.z = -stand_height_;
   foot_targets.poses.push_back(pose_bl);
 
   geometry_msgs::msg::Pose pose_br;
-  pose_br.position.x = -robot_length_ / 2;
+  pose_br.position.x = -robot_length_ / 2 - 0.035;
   pose_br.position.y = -robot_width_ / 2 - limb_length_hip_to_shoulder_ - 0.025;
   pose_br.position.z = -stand_height_;
   foot_targets.poses.push_back(pose_br);

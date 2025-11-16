@@ -58,7 +58,7 @@ private:
 
 // Implementiere den Konstruktor außerhalb der Klassendeklaration
 QuadrupedTPNode::QuadrupedTPNode() : Node("quadruped_tp_node") {
-  this->declare_parameter<double>("step_height", 0.05);
+  this->declare_parameter<double>("step_height", 0.035);
   this->declare_parameter<double>("step_length", 0.10);
   this->declare_parameter<double>("stand_height", 0.20);
   this->declare_parameter<double>("robot_width", 0.07);
