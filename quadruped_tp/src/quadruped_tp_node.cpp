@@ -12,74 +12,36 @@
 #include <std_srvs/srv/set_bool.hpp>
 #include <quadruped_interfaces/srv/check_float.hpp>
 
-#include <quadruped_tp/calculator.hpp>
+#include <quadruped_tp/quadruped_tp_node.hpp>
 
 using namespace std::chrono_literals;
 
-class QuadrupedTPNode : public rclcpp::Node {
-public:
-  QuadrupedTPNode();  // Deklariere nur den Konstruktor hier
-
-private:
-  // Member variables
-  double step_height_;
-  double step_length_;
-  double stand_height_;
-  double robot_width_;
-  double robot_length_;
-  double limb_length_hip_to_shoulder_;
-
-  rclcpp::TimerBase::SharedPtr timer;
-  rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr gait_schedule_sub;
-  std_msgs::msg::Float32MultiArray::SharedPtr gait_schedule_msg;
-  rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_sub;
-  geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg;
-  rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr foot_targets_pub;
-  std::unique_ptr<Calculator> calculator_;
-  rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr activate_give_paw_srv;
-  geometry_msgs::msg::PoseArray::SharedPtr give_paw_msg;
-  bool locomotion_activated;
-
-  // Spline types and storage
-  using SegmentCoeffs = std::array<std::array<double, 4>, 3>;
-  std::vector<std::vector<SegmentCoeffs>> splines;
-
-  // Member functions
-  void activatePawCallback(const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
-                          std::shared_ptr<std_srvs::srv::SetBool::Response> response);
-  void cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg);
-  void gaitScheduleCallback(const std_msgs::msg::Float32MultiArray::SharedPtr msg);
-  void timerCallback() {}
-  geometry_msgs::msg::PoseArray generateGivePawPosition();
-  void generateSplines(const std::array<std::array<Calculator::Vector3D, 3>, 4> &foot_target_positions);
-  std::array<double,4> computeSplineCoefficents(double start, double goal, double derivative_of_start, double time);
-  std::array<double,4> computeCubicWithVel(double p0, double v0, double pT, double vT, double T);
-};
 
 // Implementiere den Konstruktor außerhalb der Klassendeklaration
 QuadrupedTPNode::QuadrupedTPNode() : Node("quadruped_tp_node") {
   this->declare_parameter<double>("step_height", 0.035);
-  this->declare_parameter<double>("step_length", 0.10);
-  this->declare_parameter<double>("stand_height", 0.20);
+  this->declare_parameter<double>("max_step_length", 0.10);
+  this->declare_parameter<double>("stand_height", 0.18);
+  this->declare_parameter<double>("gait_duration_time", 1.5);
   this->declare_parameter<double>("robot_width", 0.07);
   this->declare_parameter<double>("robot_length", 0.26);
   this->declare_parameter<double>("limb_length_hip_to_shoulder", 0.08);
 
   robot_width_ = this->get_parameter("robot_width").as_double();
   robot_length_ = this->get_parameter("robot_length").as_double();
-
   limb_length_hip_to_shoulder_ =
       this->get_parameter("limb_length_hip_to_shoulder").as_double();
 
   // Read step parameters and construct Calculator helper
   step_height_ = this->get_parameter("step_height").as_double();
-  step_length_ = this->get_parameter("step_length").as_double();
+  max_step_length_ = this->get_parameter("max_step_length").as_double();
   stand_height_ = this->get_parameter("stand_height").as_double();
+  gait_duration_time_ = this->get_parameter("gait_duration_time").as_double();
 
   calculator_ = std::make_unique<Calculator>(robot_length_, robot_width_,
                                              limb_length_hip_to_shoulder_,
-                                             step_length_, step_height_,
-                                             stand_height_);
+                                             max_step_length_, step_height_,
+                                             stand_height_,gait_duration_time_);
 
   // Initialize parameter values as class attributes
   cmd_vel_sub = this->create_subscription<geometry_msgs::msg::Twist>(
@@ -133,11 +95,11 @@ void QuadrupedTPNode::cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr 
   } else {
     // Fetch any updated step parameters
     step_height_ = this->get_parameter("step_height").as_double();
-    step_length_ = this->get_parameter("step_length").as_double();
+    max_step_length_ = this->get_parameter("max_step_length").as_double();
     stand_height_ = this->get_parameter("stand_height").as_double();
 
     if (calculator_) {
-      calculator_->updateStepParameters(step_length_, step_height_,
+      calculator_->updateStepParameters(max_step_length_, step_height_,
                                        stand_height_);
     }
 

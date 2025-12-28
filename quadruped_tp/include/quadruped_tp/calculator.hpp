@@ -33,8 +33,8 @@ public:
   };
 
   Calculator(double robot_length, double robot_width,
-             double limb_length_hip_to_shoulder, double step_length,
-             double step_height, double stand_height);
+             double limb_length_hip_to_shoulder, double max_step_length,
+             double step_height, double stand_height,double gait_duration_time);
 
   geometry_msgs::msg::PoseArray generateBasePosition() const;
 
@@ -54,8 +54,9 @@ public:
 
 private:
   double step_height_;
-  double step_length_;
+  double max_step_length_;
   double stand_height_;
+  double gait_duration_time_;
 
   double robot_width_;
   double robot_length_;

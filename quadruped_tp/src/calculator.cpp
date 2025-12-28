@@ -6,11 +6,12 @@
 Calculator::Calculator(double robot_length, double robot_width,
                        double limb_length_hip_to_shoulder,
                        double step_length, double step_height,
-                       double stand_height)
-    : step_height_(step_height), step_length_(step_length),
+                       double stand_height,double gait_duration_time)
+    : step_height_(step_height), max_step_length_(step_length),
       stand_height_(stand_height), robot_width_(robot_width),
       robot_length_(robot_length),
-      limb_length_hip_to_shoulder_(limb_length_hip_to_shoulder) {}
+      limb_length_hip_to_shoulder_(limb_length_hip_to_shoulder),
+      gait_duration_time_(gait_duration_time) {}
 
 geometry_msgs::msg::PoseArray Calculator::generateBasePosition() const {
   geometry_msgs::msg::PoseArray foot_targets;
@@ -113,11 +114,13 @@ Calculator::calculateFootTargetPositions(
       max_id = i;
     }
   }
-
+  double step_length = 
+      foot_direction_vectors[max_id].length() * gait_duration_time_;
+  step_length = step_length < max_step_length_ ? step_length : max_step_length_;
   if (all_equal) {
     for (size_t i = 0; i < foot_direction_vectors.size(); i++) {
       resized_foot_direction_vectors[i] =
-          foot_direction_vectors[i].rescale(step_length_ / 2);
+          foot_direction_vectors[i].rescale(step_length / 2);
     }
   } else {
     std::array<double, 4> scaling_factors;
@@ -129,7 +132,7 @@ Calculator::calculateFootTargetPositions(
 
     for (size_t i = 0; i < foot_direction_vectors.size(); i++) {
       resized_foot_direction_vectors[i] = foot_direction_vectors[i].rescale(
-          step_length_ / 2 * scaling_factors[i]);
+          step_length / 2 * scaling_factors[i]);
     }
   }
 
@@ -168,7 +171,7 @@ Calculator::calculateFootTargetPositions(
 
 void Calculator::updateStepParameters(double step_length, double step_height,
                                       double stand_height) {
-  step_length_ = step_length;
+  max_step_length_ = step_length;
   step_height_ = step_height;
   stand_height_ = stand_height;
 }
