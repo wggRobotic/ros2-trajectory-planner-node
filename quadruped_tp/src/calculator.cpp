@@ -1,12 +1,9 @@
 #include <quadruped_tp/calculator.hpp>
 
-#include <array>
-#include <cmath>
-
 Calculator::Calculator(double robot_length, double robot_width,
-                       double limb_length_hip_to_shoulder,
-                       double step_length, double step_height,
-                       double stand_height,double gait_duration_time)
+                       double limb_length_hip_to_shoulder, double step_length,
+                       double step_height, double stand_height,
+                       double gait_duration_time)
     : step_height_(step_height), max_step_length_(step_length),
       stand_height_(stand_height), robot_width_(robot_width),
       robot_length_(robot_length),
@@ -44,8 +41,7 @@ geometry_msgs::msg::PoseArray Calculator::generateBasePosition() const {
   return foot_targets;
 }
 
-std::array<Calculator::Vector2D, 4>
-Calculator::calculateFootDirectionVectors(
+std::array<Calculator::Vector2D, 4> Calculator::calculateFootDirectionVectors(
     const geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg) const {
   std::array<Vector2D, 4> foot_direction_vectors;
 
@@ -55,11 +51,11 @@ Calculator::calculateFootDirectionVectors(
   }
 
   if (cmd_vel_msg->angular.z != 0.0) {
-    double rotation_angle = std::atan2(robot_width_ / 2 + limb_length_hip_to_shoulder_,
-                                       robot_length_ / 2);
-    double radius = std::sqrt(
-        std::pow(robot_length_ / 2, 2) +
-        std::pow(robot_width_ / 2 + limb_length_hip_to_shoulder_, 2));
+    double rotation_angle = std::atan2(
+        robot_width_ / 2 + limb_length_hip_to_shoulder_, robot_length_ / 2);
+    double radius =
+        std::sqrt(std::pow(robot_length_ / 2, 2) +
+                  std::pow(robot_width_ / 2 + limb_length_hip_to_shoulder_, 2));
     double delta_x = cmd_vel_msg->angular.z * std::cos(rotation_angle) * radius;
     double delta_y = cmd_vel_msg->angular.z * std::sin(rotation_angle) * radius;
 
@@ -90,8 +86,8 @@ Calculator::calculateFootDirectionVectors(
 
 std::array<std::array<Calculator::Vector3D, 3>, 4>
 Calculator::calculateFootTargetPositions(
-  const std::array<Calculator::Vector2D, 4>& foot_direction_vectors,
-  const geometry_msgs::msg::PoseArray& base_pose) const {
+    const std::array<Calculator::Vector2D, 4> &foot_direction_vectors,
+    const geometry_msgs::msg::PoseArray &base_pose) const {
   std::array<std::array<Vector3D, 3>, 4> foot_target_positions{};
 
   if (base_pose.poses.size() != 4) {
@@ -114,7 +110,7 @@ Calculator::calculateFootTargetPositions(
       max_id = i;
     }
   }
-  double step_length = 
+  double step_length =
       foot_direction_vectors[max_id].length() * gait_duration_time_;
   step_length = step_length < max_step_length_ ? step_length : max_step_length_;
   if (all_equal) {
@@ -126,8 +122,8 @@ Calculator::calculateFootTargetPositions(
     std::array<double, 4> scaling_factors;
     for (size_t i = 0; i < foot_direction_vectors.size(); i++) {
       double denom = foot_direction_vectors[max_id].length();
-      scaling_factors[i] = (denom == 0.0) ? 0.0
-                                         : foot_direction_vectors[i].length() / denom;
+      scaling_factors[i] =
+          (denom == 0.0) ? 0.0 : foot_direction_vectors[i].length() / denom;
     }
 
     for (size_t i = 0; i < foot_direction_vectors.size(); i++) {
@@ -145,25 +141,13 @@ Calculator::calculateFootTargetPositions(
     double ry = resized_foot_direction_vectors[leg_id].y;
 
     // Punkt 0: Hinten
-    foot_target_positions[leg_id][0] = {
-      bx - rx,
-      by - ry,
-      bz
-    };
+    foot_target_positions[leg_id][0] = {bx - rx, by - ry, bz};
 
     // Punkt 1: Mitte in der Luft
-    foot_target_positions[leg_id][1] = {
-      bx,
-      by,
-      bz + step_height_
-    };
+    foot_target_positions[leg_id][1] = {bx, by, bz + step_height_};
 
     // Punkt 2: Vorne
-    foot_target_positions[leg_id][2] = {
-      bx + rx,
-      by + ry,
-      bz
-    };
+    foot_target_positions[leg_id][2] = {bx + rx, by + ry, bz};
   }
 
   return foot_target_positions;
