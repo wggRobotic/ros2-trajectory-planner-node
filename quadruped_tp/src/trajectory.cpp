@@ -6,17 +6,13 @@
 Trajectory::Trajectory() {}
 
 void Trajectory::generateSplines(
-    const std::vector<std::vector<Eigen::Vector3d>> &foot_control_points,
-    const std::vector<std::vector<Eigen::Vector3d>> &foot_control_velocities
+    const std::array<std::vector<Eigen::Vector3d>,4> &foot_control_points,
+    const std::array<std::vector<Eigen::Vector3d>,4> &foot_control_velocities
 ) {
   splines_.clear();
 
-  if (foot_control_points.empty()) {
-    return;
-  }
-
-  // Each leg processes its own control points
-  for (size_t leg_id = 0; leg_id < foot_control_points.size(); ++leg_id) {
+  // Each leg processes its own control points (always 4 legs)
+  for (size_t leg_id = 0; leg_id < 4; ++leg_id) {
     const auto &points = foot_control_points[leg_id];
     
     if (points.size() < 2) {
@@ -28,8 +24,7 @@ void Trajectory::generateSplines(
     leg_segs.reserve(num_segments);
 
     // Check if velocities are provided for this leg
-    bool has_velocities = !foot_control_velocities.empty() && 
-                          leg_id < foot_control_velocities.size() &&
+    bool has_velocities = !foot_control_velocities[leg_id].empty() &&
                           foot_control_velocities[leg_id].size() == points.size();
 
     double T = 1.0; // Time per segment (normalized)
@@ -68,8 +63,11 @@ void Trajectory::generateSplines(
 
       // Create cubic polynomial for this segment
       std::array<Eigen::Vector4d, 3> seg{};
+      // X
       seg[0] = computeCubicWithVel(p_start(0), v_start(0), p_end(0), v_end(0), T);
+      // Y
       seg[1] = computeCubicWithVel(p_start(1), v_start(1), p_end(1), v_end(1), T);
+      // Z
       seg[2] = computeCubicWithVel(p_start(2), v_start(2), p_end(2), v_end(2), T);
       leg_segs.push_back(seg);
     }

@@ -13,8 +13,8 @@ public:
   // Generate splines from variable number of control points per leg
   // foot_control_points: [leg_id][point_index] = Vector3d position
   // foot_control_velocities: [leg_id][point_index] = Vector3d velocity (optional, can be empty)
-  void generateSplines(const std::vector<std::vector<Eigen::Vector3d>> &foot_control_points,
-                       const std::vector<std::vector<Eigen::Vector3d>> &foot_control_velocities = {});
+  void generateSplines(const std::array<std::vector<Eigen::Vector3d>,4> &foot_control_points,
+                       const std::array<std::vector<Eigen::Vector3d>,4> &foot_control_velocities = {});
 
   // Evaluate trajectory at parameter u [0,1] for a specific leg
   Eigen::Vector3d evaluatePosition(size_t leg_id, double u) const;

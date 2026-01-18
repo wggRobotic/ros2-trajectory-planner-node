@@ -111,34 +111,31 @@ void QuadrupedTPNode::cmdVelCallback(
       return;
     }
 
-    // Convert array to vector for dynamic trajectory generation
-    std::vector<std::vector<Eigen::Vector3d>> control_points;
-    std::vector<std::vector<Eigen::Vector3d>> control_velocities;
+    // Prepare control points and velocities for 4 legs
+    std::array<std::vector<Eigen::Vector3d>, 4> control_points;
+    std::array<std::vector<Eigen::Vector3d>, 4> control_velocities;
     
     for (size_t leg_id = 0; leg_id < 4; ++leg_id) {
       std::vector<Eigen::Vector3d> leg_points;
       std::vector<Eigen::Vector3d> leg_velocities;
       
       for (size_t pt = 0; pt < 3; ++pt) {
-        leg_points.push_back(foot_target_positions[leg_id][pt]);
+        leg_points.push_back(foot_target_positions[leg_id][pt]); 
         
         // Calculate v_mid for smooth transitions
-        if (pt == 0) {
-          // First point: zero velocity
-          leg_velocities.push_back(Eigen::Vector3d::Zero());
-        } else if (pt == 2) {
-          // Last point: zero velocity
-          leg_velocities.push_back(Eigen::Vector3d::Zero());
-        } else {
+        if (pt == 1) {
           // Middle point: v_mid = (next - prev) / 2T for smooth connection
           double T = 1.0;
           Eigen::Vector3d v_mid = (foot_target_positions[leg_id][2] - foot_target_positions[leg_id][0]) / (2.0 * T);
           leg_velocities.push_back(v_mid);
+        } else {
+          // First and last point: zero velocity
+          leg_velocities.push_back(Eigen::Vector3d::Zero());
         }
       }
       
-      control_points.push_back(leg_points);
-      control_velocities.push_back(leg_velocities);
+      control_points[leg_id] = leg_points;
+      control_velocities[leg_id] = leg_velocities;
     }
 
     trajectory_->generateSplines(control_points, control_velocities);
