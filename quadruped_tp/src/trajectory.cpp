@@ -30,34 +30,34 @@ void Trajectory::generateSplines(
     double T = 1.0; // Time per segment (normalized)
 
     // Create cubic spline segments between consecutive control points
-    for (size_t i = 0; i < num_segments; ++i) {
-      const Eigen::Vector3d &p_start = points[i];
-      const Eigen::Vector3d &p_end = points[i + 1];
+    for (size_t seg_id = 0; seg_id < num_segments; ++seg_id) {
+      const Eigen::Vector3d &p_start = points[seg_id];
+      const Eigen::Vector3d &p_end = points[seg_id + 1];
 
       Eigen::Vector3d v_start, v_end;
 
       if (has_velocities) {
         // Use provided velocities
-        v_start = foot_control_velocities[leg_id][i];
-        v_end = foot_control_velocities[leg_id][i + 1];
+        v_start = foot_control_velocities[leg_id][seg_id];
+        v_end = foot_control_velocities[leg_id][seg_id + 1];
       } else {
         // Estimate velocities for smooth connection
-        if (i == 0) {
+        if (seg_id == 0) {
           // First segment: zero velocity at start, estimate end velocity
           v_start = Eigen::Vector3d::Zero();
-          if (i + 2 < points.size()) {
-            v_end = (points[i + 2] - p_start) / (2.0 * T);
+          if (seg_id + 2 < points.size()) {
+            v_end = (points[seg_id + 2] - p_start) / (2.0 * T);
           } else {
             v_end = (p_end - p_start) / T;
           }
-        } else if (i == num_segments - 1) {
+        } else if (seg_id == num_segments - 1) {
           // Last segment: estimate start velocity, zero at end
-          v_start = (p_end - points[i - 1]) / (2.0 * T);
+          v_start = (p_end - points[seg_id - 1]) / (2.0 * T);
           v_end = Eigen::Vector3d::Zero();
         } else {
           // Middle segments: estimate from neighboring points
-          v_start = (p_end - points[i - 1]) / (2.0 * T);
-          v_end = (points[i + 2] - p_start) / (2.0 * T);
+          v_start = (p_end - points[seg_id - 1]) / (2.0 * T);
+          v_end = (points[seg_id + 2] - p_start) / (2.0 * T);
         }
       }
 

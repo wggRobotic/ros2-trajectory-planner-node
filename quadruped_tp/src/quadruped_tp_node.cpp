@@ -101,40 +101,60 @@ void QuadrupedTPNode::cmdVelCallback(
     std::array<Eigen::Vector2d, 4> foot_direction_vectors =
         planner_->calculateFootDirectionVectors(msg);
 
-    // Calculator returns 3 control points per leg
-    std::array<std::array<Eigen::Vector3d, 3>, 4> foot_target_positions;
+    // Planner returns 5 control points per leg: back -> mid_air -> front -> mid_floor -> back
+    // u = 0.0-0.5: Swing phase (in air)
+    // u = 0.5-1.0: Stance phase (ground contact)
+    std::array<std::vector<Eigen::Vector3d>, 4> control_points;
     try {
-      foot_target_positions = planner_->calculateFootTargetPositions(
+      control_points = planner_->calculateFootTargetPositions(
           foot_direction_vectors, base_pose);
     } catch (const std::exception &e) {
-      RCLCPP_ERROR(this->get_logger(), "Calculator error: %s", e.what());
+      RCLCPP_ERROR(this->get_logger(), "Planner error: %s", e.what());
       return;
     }
 
-    // Prepare control points and velocities for 4 legs
-    std::array<std::vector<Eigen::Vector3d>, 4> control_points;
+    // Calculate velocities for smooth transitions
     std::array<std::vector<Eigen::Vector3d>, 4> control_velocities;
     
     for (size_t leg_id = 0; leg_id < 4; ++leg_id) {
-      std::vector<Eigen::Vector3d> leg_points;
+      const auto &points = control_points[leg_id];
       std::vector<Eigen::Vector3d> leg_velocities;
       
-      for (size_t pt = 0; pt < 3; ++pt) {
-        leg_points.push_back(foot_target_positions[leg_id][pt]); 
-        
-        // Calculate v_mid for smooth transitions
-        if (pt == 1) {
-          // Middle point: v_mid = (next - prev) / 2T for smooth connection
-          double T = 1.0;
-          Eigen::Vector3d v_mid = (foot_target_positions[leg_id][2] - foot_target_positions[leg_id][0]) / (2.0 * T);
-          leg_velocities.push_back(v_mid);
-        } else {
-          // First and last point: zero velocity
-          leg_velocities.push_back(Eigen::Vector3d::Zero());
-        }
+      if (points.size() != 5) {
+        RCLCPP_ERROR(this->get_logger(), "Expected 5 control points per leg");
+        return;
       }
       
-      control_points[leg_id] = leg_points;
+      double T = 1.0;
+      
+      const auto &p_back = points[0];
+      const auto &p_mid_air = points[1];
+      const auto &p_front = points[2];
+      const auto &p_mid_floor = points[3];
+      
+      // Calculate horizontal movement vector (back to front in x,y only)
+      Eigen::Vector3d horizontal_direction = p_front - p_back;
+      horizontal_direction(2) = 0.0; // Zero out z-component
+      
+      // Point 0 (Back start): horizontal velocity for lift-off
+      Eigen::Vector3d v0 = Eigen::Vector3d::Zero();
+      leg_velocities.push_back(v0);
+      
+      // Point 1 (Mid air): symmetric velocity at peak of swing
+      Eigen::Vector3d v_mid_air = horizontal_direction / (2.0 * T);
+      leg_velocities.push_back(v_mid_air);
+      
+      // Point 2 (Front): horizontal velocity for touch-down (symmetric to back)
+      Eigen::Vector3d v2 = Eigen::Vector3d::Zero();
+      leg_velocities.push_back(v2);
+      
+      // Point 3 (Mid floor): horizontal velocity during stance (opposite direction)
+      Eigen::Vector3d v_mid_floor = -horizontal_direction / (2.0 * T);
+      leg_velocities.push_back(v_mid_floor);
+      
+      // Point 4 (Back end): same as start for smooth loop closure
+      leg_velocities.push_back(Eigen::Vector3d::Zero());
+      
       control_velocities[leg_id] = leg_velocities;
     }
 

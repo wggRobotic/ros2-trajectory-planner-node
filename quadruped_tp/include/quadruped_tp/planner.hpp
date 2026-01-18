@@ -19,8 +19,9 @@ public:
   calculateFootDirectionVectors(const geometry_msgs::msg::Twist::SharedPtr
                                      cmd_vel_msg) const;
 
-  // Change to 3 control points per leg (front, back, middle-air)
-  std::array<std::array<Eigen::Vector3d, 3>, 4>
+  // Generate 5 control points per leg for closed gait cycle
+  // Points: back, mid_air, front, mid_floor, back
+  std::array<std::vector<Eigen::Vector3d>, 4>
   calculateFootTargetPositions(const std::array<Eigen::Vector2d, 4>&
                                    foot_direction_vectors,
                                const geometry_msgs::msg::PoseArray&

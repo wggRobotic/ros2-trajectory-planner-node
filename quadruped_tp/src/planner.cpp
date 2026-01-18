@@ -80,11 +80,11 @@ std::array<Eigen::Vector2d, 4> Planner::calculateFootDirectionVectors(
   return foot_direction_vectors;
 }
 
-std::array<std::array<Eigen::Vector3d, 3>, 4>
+std::array<std::vector<Eigen::Vector3d>, 4>
 Planner::calculateFootTargetPositions(
     const std::array<Eigen::Vector2d, 4> &foot_direction_vectors,
     const geometry_msgs::msg::PoseArray &base_pose) const {
-  std::array<std::array<Eigen::Vector3d, 3>, 4> foot_target_positions{};
+  std::array<std::vector<Eigen::Vector3d>, 4> foot_target_positions{};
 
   if (base_pose.poses.size() != 4) {
     throw std::runtime_error("Base pose does not contain 4 leg poses");
@@ -142,20 +142,35 @@ Planner::calculateFootTargetPositions(
     }
   }
 
-  // Calculate target positions
+  // Calculate 5 control points for closed gait cycle
+  // Order: back -> mid_air -> front -> mid_floor -> back
   for (size_t leg_id = 0; leg_id < foot_target_positions.size(); leg_id++) {
     const auto &base = base_pose.poses[leg_id].position;
     Eigen::Vector3d base_pos(base.x, base.y, base.z);
     Eigen::Vector2d movement = resized_foot_direction_vectors[leg_id];
 
-    // Point 0: Back
-    foot_target_positions[leg_id][0] = base_pos + Eigen::Vector3d(-movement(0), -movement(1), 0.0);
+    std::vector<Eigen::Vector3d> leg_points;
+    
+    // Point 0: Back (on ground)
+    Eigen::Vector3d p_back = base_pos + Eigen::Vector3d(-movement(0), -movement(1), 0.0);
+    leg_points.push_back(p_back);
 
-    // Point 1: Middle in air
-    foot_target_positions[leg_id][1] = base_pos + Eigen::Vector3d(0.0, 0.0, step_height_);
+    // Point 1: Middle in air (swing peak - halfway between back and front, elevated)
+    Eigen::Vector3d p_mid_air = base_pos + Eigen::Vector3d(0.0, 0.0, step_height_);
+    leg_points.push_back(p_mid_air);
 
-    // Point 2: Front
-    foot_target_positions[leg_id][2] = base_pos + Eigen::Vector3d(movement(0), movement(1), 0.0);
+    // Point 2: Front (on ground, same height as back)
+    Eigen::Vector3d p_front = base_pos + Eigen::Vector3d(movement(0), movement(1), 0.0);
+    leg_points.push_back(p_front);
+    
+    // Point 3: Mid floor (halfway between front and back on ground)
+    Eigen::Vector3d p_mid_floor = base_pos; // Exactly at base position on ground
+    leg_points.push_back(p_mid_floor);
+    
+    // Point 4: Back (closes the loop)
+    leg_points.push_back(p_back);
+    
+    foot_target_positions[leg_id] = leg_points;
   }
 
   return foot_target_positions;
