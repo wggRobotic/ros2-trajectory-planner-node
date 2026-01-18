@@ -1,19 +1,3 @@
-#include "geometry_msgs/msg/twist.hpp"
-#include "trajectory_msgs/msg/multi_dof_joint_trajectory.hpp"
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <memory>
-#include <vector>
-
-#include <geometry_msgs/msg/pose.hpp>
-#include <geometry_msgs/msg/pose_array.hpp>
-#include <geometry_msgs/msg/twist.hpp>
-#include <quadruped_interfaces/srv/check_float.hpp>
-#include <rclcpp/rclcpp.hpp>
-#include <std_msgs/msg/float32_multi_array.hpp>
-#include <std_srvs/srv/set_bool.hpp>
-
 #include <quadruped_tp/quadruped_tp_node.hpp>
 
 using namespace std::chrono_literals;
@@ -39,9 +23,11 @@ QuadrupedTPNode::QuadrupedTPNode() : Node("quadruped_tp_node") {
   stand_height_ = this->get_parameter("stand_height").as_double();
   gait_duration_time_ = this->get_parameter("gait_duration_time").as_double();
 
-  calculator_ = std::make_unique<Calculator>(
+  planner_ = std::make_unique<Planner>(
       robot_length_, robot_width_, limb_length_hip_to_shoulder_,
       max_step_length_, step_height_, stand_height_, gait_duration_time_);
+
+  trajectory_ = std::make_unique<Trajectory>();
 
   // Initialize parameter values as class attributes
   cmd_vel_sub = this->create_subscription<geometry_msgs::msg::Twist>(
@@ -72,7 +58,7 @@ QuadrupedTPNode::QuadrupedTPNode() : Node("quadruped_tp_node") {
   timer =
       this->create_wall_timer(std::chrono::milliseconds(2500),
                               std::bind(&QuadrupedTPNode::timerCallback, this));
-  foot_targets_pub->publish(calculator_->generateBasePosition());
+  foot_targets_pub->publish(planner_->generateBasePosition());
 };
 
 void QuadrupedTPNode::activatePawCallback(
@@ -102,30 +88,60 @@ void QuadrupedTPNode::cmdVelCallback(
     max_step_length_ = this->get_parameter("max_step_length").as_double();
     stand_height_ = this->get_parameter("stand_height").as_double();
 
-    if (calculator_) {
-      calculator_->updateStepParameters(max_step_length_, step_height_,
+    if (planner_) {
+      planner_->updateStepParameters(max_step_length_, step_height_,
                                         stand_height_);
     }
 
     // Generate base positions and foot direction vectors using Calculator
     geometry_msgs::msg::PoseArray base_pose =
-        calculator_->generateBasePosition();
+        planner_->generateBasePosition();
     base_pose.header.stamp = this->now();
 
-    std::array<Calculator::Vector2D, 4> foot_direction_vectors =
-        calculator_->calculateFootDirectionVectors(msg);
+    std::array<Eigen::Vector2d, 4> foot_direction_vectors =
+        planner_->calculateFootDirectionVectors(msg);
 
     // Calculator returns 3 control points per leg
-    std::array<std::array<Calculator::Vector3D, 3>, 4> foot_target_positions;
+    std::array<std::array<Eigen::Vector3d, 3>, 4> foot_target_positions;
     try {
-      foot_target_positions = calculator_->calculateFootTargetPositions(
+      foot_target_positions = planner_->calculateFootTargetPositions(
           foot_direction_vectors, base_pose);
     } catch (const std::exception &e) {
       RCLCPP_ERROR(this->get_logger(), "Calculator error: %s", e.what());
       return;
     }
 
-    generateSplines(foot_target_positions);
+    // Convert array to vector for dynamic trajectory generation
+    std::vector<std::vector<Eigen::Vector3d>> control_points;
+    std::vector<std::vector<Eigen::Vector3d>> control_velocities;
+    
+    for (size_t leg_id = 0; leg_id < 4; ++leg_id) {
+      std::vector<Eigen::Vector3d> leg_points;
+      std::vector<Eigen::Vector3d> leg_velocities;
+      
+      for (size_t pt = 0; pt < 3; ++pt) {
+        leg_points.push_back(foot_target_positions[leg_id][pt]);
+        
+        // Calculate v_mid for smooth transitions
+        if (pt == 0) {
+          // First point: zero velocity
+          leg_velocities.push_back(Eigen::Vector3d::Zero());
+        } else if (pt == 2) {
+          // Last point: zero velocity
+          leg_velocities.push_back(Eigen::Vector3d::Zero());
+        } else {
+          // Middle point: v_mid = (next - prev) / 2T for smooth connection
+          double T = 1.0;
+          Eigen::Vector3d v_mid = (foot_target_positions[leg_id][2] - foot_target_positions[leg_id][0]) / (2.0 * T);
+          leg_velocities.push_back(v_mid);
+        }
+      }
+      
+      control_points.push_back(leg_points);
+      control_velocities.push_back(leg_velocities);
+    }
+
+    trajectory_->generateSplines(control_points, control_velocities);
 
     cmd_vel_msg = msg;
   }
@@ -143,58 +159,41 @@ void QuadrupedTPNode::gaitScheduleCallback(
   multi_dof_foot_targets.joint_names = {"FL","FR","BL","BR"};
   foot_targets.header.stamp = this->now();
 
-  // Evaluate our piecewise cubic splines
-  for (size_t leg_id = 0; leg_id < splines.size(); ++leg_id) {
+  // Evaluate trajectory using trajectory object
+  if (!trajectory_->hasSplinesGenerated()) {
+    return;
+  }
+
+  for (size_t leg_id = 0; leg_id < 4; ++leg_id) {
     if (leg_id >= msg->data.size())
       continue;
+    
     double u = static_cast<double>(msg->data[leg_id]);
-    u = std::clamp(u, 0.0, 1.0);
-
-    const auto &leg_segments = splines[leg_id];
-    if (leg_segments.empty())
-      continue;
-    // Now we have num_points segments
-    size_t num_segments = leg_segments.size();
-    double scaled = u * static_cast<double>(num_segments);
-    size_t seg_idx = static_cast<size_t>(std::floor(scaled));
-    if (seg_idx >= num_segments)
-      seg_idx = num_segments - 1;
-    double t_local = scaled - static_cast<double>(seg_idx);
-
-    const auto &coeffs = leg_segments[seg_idx];
-    double t = t_local;
-    double t2 = t * t;
-    double t3 = t2 * t;
+    
+    Eigen::Vector3d position = trajectory_->evaluatePosition(leg_id, u);
+    Eigen::Vector3d velocity = trajectory_->evaluateVelocity(leg_id, u);
+    Eigen::Vector3d acceleration = trajectory_->evaluateAcceleration(leg_id, u);
 
     geometry_msgs::msg::Pose pose;
-    pose.position.x =
-        coeffs[0][0] + coeffs[0][1] * t + coeffs[0][2] * t2 + coeffs[0][3] * t3;
-    pose.position.y =
-        coeffs[1][0] + coeffs[1][1] * t + coeffs[1][2] * t2 + coeffs[1][3] * t3;
-    pose.position.z =
-        coeffs[2][0] + coeffs[2][1] * t + coeffs[2][2] * t2 + coeffs[2][3] * t3;
+    pose.position.x = position(0);
+    pose.position.y = position(1);
+    pose.position.z = position(2);
     foot_targets.poses.push_back(pose);
 
     geometry_msgs::msg::Transform tf;
-    tf.translation.x =
-        coeffs[0][0] + coeffs[0][1] * t + coeffs[0][2] * t2 + coeffs[0][3] * t3;
-    tf.translation.y =
-        coeffs[1][0] + coeffs[1][1] * t + coeffs[1][2] * t2 + coeffs[1][3] * t3;
-    tf.translation.z =
-        coeffs[2][0] + coeffs[2][1] * t + coeffs[2][2] * t2 + coeffs[2][3] * t3;
+    tf.translation.x = position(0);
+    tf.translation.y = position(1);
+    tf.translation.z = position(2);
 
     geometry_msgs::msg::Twist tw_vel;
-    tw_vel.linear.x =
-        coeffs[0][1] + 2 * coeffs[0][2] * t + 3 * coeffs[0][3] * t2;
-    tw_vel.linear.y =
-        coeffs[1][1] + 2 * coeffs[1][2] * t + 3 * coeffs[1][3] * t2;
-    tw_vel.linear.z =
-        coeffs[2][1] + 2 * coeffs[2][2] * t + 3 * coeffs[2][3] * t2;
+    tw_vel.linear.x = velocity(0);
+    tw_vel.linear.y = velocity(1);
+    tw_vel.linear.z = velocity(2);
 
     geometry_msgs::msg::Twist tw_acc;
-    tw_acc.linear.x = 2 * coeffs[0][2] + 6 * coeffs[0][3] * t;
-    tw_acc.linear.y = 2 * coeffs[1][2] + 6 * coeffs[1][3] * t;
-    tw_acc.linear.z = 2 * coeffs[2][2] + 6 * coeffs[2][3] * t;
+    tw_acc.linear.x = acceleration(0);
+    tw_acc.linear.y = acceleration(1);
+    tw_acc.linear.z = acceleration(2);
 
     p.transforms.push_back(tf);
     p.velocities.push_back(tw_vel);
@@ -241,85 +240,6 @@ geometry_msgs::msg::PoseArray QuadrupedTPNode::generateGivePawPosition() {
   foot_targets.poses.push_back(pose_br);
 
   return foot_targets;
-}
-
-void QuadrupedTPNode::generateSplines(
-    const std::array<std::array<Calculator::Vector3D, 3>, 4>
-        &foot_target_positions) {
-  splines.clear();
-  const size_t num_segments = 3; // hinten->mitte, mitte->vorne, vorne->hinten
-
-  for (size_t leg_id = 0; leg_id < foot_target_positions.size(); ++leg_id) {
-    std::vector<SegmentCoeffs> leg_segs;
-    leg_segs.reserve(num_segments);
-
-    const auto &p0 = foot_target_positions[leg_id][0]; // hinten
-    const auto &p1 = foot_target_positions[leg_id][1]; // mitte
-    const auto &p2 = foot_target_positions[leg_id][2]; // vorne
-
-    double T = 1.0;
-
-    // mittlere Geschwindigkeit für glatte Verbindung (Schwungphase)
-    Calculator::Vector3D v_mid{(p2.x - p0.x) / (2.0 * T),
-                               (p2.y - p0.y) / (2.0 * T),
-                               (p2.z - p0.z) / (2.0 * T)};
-
-    // === Segment 0: hinten -> mitte (aufsteigen)
-    {
-      SegmentCoeffs seg{};
-      auto cx = computeCubicWithVel(p0.x, 0.0, p1.x, v_mid.x, T);
-      auto cy = computeCubicWithVel(p0.y, 0.0, p1.y, v_mid.y, T);
-      auto cz = computeCubicWithVel(p0.z, 0.0, p1.z, v_mid.z, T);
-      for (size_t k = 0; k < 4; ++k) {
-        seg[0][k] = cx[k];
-        seg[1][k] = cy[k];
-        seg[2][k] = cz[k];
-      }
-      leg_segs.push_back(seg);
-    }
-
-    // === Segment 1: mitte -> vorne (absteigen)
-    {
-      SegmentCoeffs seg{};
-      auto cx = computeCubicWithVel(p1.x, v_mid.x, p2.x, 0.0, T);
-      auto cy = computeCubicWithVel(p1.y, v_mid.y, p2.y, 0.0, T);
-      auto cz = computeCubicWithVel(p1.z, v_mid.z, p2.z, 0.0, T);
-      for (size_t k = 0; k < 4; ++k) {
-        seg[0][k] = cx[k];
-        seg[1][k] = cy[k];
-        seg[2][k] = cz[k];
-      }
-      leg_segs.push_back(seg);
-    }
-
-    // === Segment 2: vorne -> hinten (Bodeninterpolation)
-    {
-      SegmentCoeffs seg{};
-      auto cx = computeCubicWithVel(p2.x,0.0, p0.x, 0.0, T);
-      auto cy = computeCubicWithVel(p2.y, 0.0, p0.y, 0.0, T);
-      auto cz = computeCubicWithVel(p2.z, 0.0, p0.z, 0.0, T);
-      for (size_t k = 0; k < 4; ++k) {
-        seg[0][k] = cx[k];
-        seg[1][k] = cy[k];
-        seg[2][k] = cz[k];
-      }
-      leg_segs.push_back(seg);
-    }
-
-    splines.push_back(std::move(leg_segs));
-  }
-}
-
-std::array<double, 4> QuadrupedTPNode::computeCubicWithVel(double p0, double v0,
-                                                           double pT, double vT,
-                                                           double T) {
-  std::array<double, 4> a{};
-  a[0] = p0;
-  a[1] = v0;
-  double d = pT - p0 - v0 * T;
-  a[2] = (3 * d - (vT - v0) * T) / (T * T);
-  a[3] = ((vT - v0) * T - 2 * d) / (T * T * T);
-  return a;
 }
 
 int main(int argc, char **argv) {
