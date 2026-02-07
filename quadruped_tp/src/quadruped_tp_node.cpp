@@ -1,4 +1,5 @@
 #include <quadruped_tp/quadruped_tp_node.hpp>
+#include <vector>
 
 using namespace std::chrono_literals;
 
@@ -105,57 +106,14 @@ void QuadrupedTPNode::cmdVelCallback(
     // u = 0.0-0.5: Swing phase (in air)
     // u = 0.5-1.0: Stance phase (ground contact)
     std::array<std::vector<Eigen::Vector3d>, 4> control_points;
+    std::array<std::vector<Eigen::Vector3d>,4> control_velocities;
+
     try {
-      control_points = planner_->calculateFootTargetPositions(
-          foot_direction_vectors, base_pose);
+      planner_->calculateCubicFootPath(
+          foot_direction_vectors, base_pose,control_points,control_velocities);
     } catch (const std::exception &e) {
       RCLCPP_ERROR(this->get_logger(), "Planner error: %s", e.what());
       return;
-    }
-
-    // Calculate velocities for smooth transitions
-    std::array<std::vector<Eigen::Vector3d>, 4> control_velocities;
-    
-    for (size_t leg_id = 0; leg_id < 4; ++leg_id) {
-      const auto &points = control_points[leg_id];
-      std::vector<Eigen::Vector3d> leg_velocities;
-      
-      if (points.size() != 5) {
-        RCLCPP_ERROR(this->get_logger(), "Expected 5 control points per leg");
-        return;
-      }
-      
-      double T = 1.0;
-      
-      const auto &p_back = points[0];
-      const auto &p_mid_air = points[1];
-      const auto &p_front = points[2];
-      const auto &p_mid_floor = points[3];
-      
-      // Calculate horizontal movement vector (back to front in x,y only)
-      Eigen::Vector3d horizontal_direction = p_front - p_back;
-      horizontal_direction(2) = 0.0; // Zero out z-component
-      
-      // Point 0 (Back start): horizontal velocity for lift-off
-      Eigen::Vector3d v0 = Eigen::Vector3d::Zero();
-      leg_velocities.push_back(v0);
-      
-      // Point 1 (Mid air): symmetric velocity at peak of swing
-      Eigen::Vector3d v_mid_air = horizontal_direction / (2.0 * T);
-      leg_velocities.push_back(v_mid_air);
-      
-      // Point 2 (Front): horizontal velocity for touch-down (symmetric to back)
-      Eigen::Vector3d v2 = Eigen::Vector3d::Zero();
-      leg_velocities.push_back(v2);
-      
-      // Point 3 (Mid floor): horizontal velocity during stance (opposite direction)
-      Eigen::Vector3d v_mid_floor = -horizontal_direction / (2.0 * T);
-      leg_velocities.push_back(v_mid_floor);
-      
-      // Point 4 (Back end): same as start for smooth loop closure
-      leg_velocities.push_back(Eigen::Vector3d::Zero());
-      
-      control_velocities[leg_id] = leg_velocities;
     }
 
     trajectory_->generateSplines(control_points, control_velocities);
