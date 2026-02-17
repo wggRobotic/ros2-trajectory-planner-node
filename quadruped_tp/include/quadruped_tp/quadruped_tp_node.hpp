@@ -18,9 +18,11 @@
 
 #include <Eigen/Dense>
 #include <quadruped_tp/planner.hpp>
-#include <quadruped_tp/trajectory.hpp>
+#include <quadruped_tp/cubic_trajectory.hpp>
+#include <quadruped_tp/quintic_trajectory.hpp>
 
-class QuadrupedTPNode : public rclcpp::Node {
+class QuadrupedTPNode : public rclcpp::Node
+{
 public:
   QuadrupedTPNode();
 
@@ -38,20 +40,24 @@ private:
   std::unique_ptr<Trajectory> trajectory_;
   bool locomotion_activated;
   rclcpp::TimerBase::SharedPtr timer;
-  rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr gait_schedule_sub;
+  rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr
+    gait_schedule_sub;
   std_msgs::msg::Float32MultiArray::SharedPtr gait_schedule_msg;
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_sub;
   geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg;
   rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr foot_targets_pub;
-  rclcpp::Publisher<trajectory_msgs::msg::MultiDOFJointTrajectory>::SharedPtr multi_dof_foot_targets_pub;
+  rclcpp::Publisher<trajectory_msgs::msg::MultiDOFJointTrajectory>::SharedPtr
+    multi_dof_foot_targets_pub;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr activate_give_paw_srv;
   geometry_msgs::msg::PoseArray::SharedPtr give_paw_msg;
 
   // Member functions
-  void activatePawCallback(const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
-                          std::shared_ptr<std_srvs::srv::SetBool::Response> response);
+  void activatePawCallback(
+    const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
+    std::shared_ptr<std_srvs::srv::SetBool::Response> response);
   void cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg);
-  void gaitScheduleCallback(const std_msgs::msg::Float32MultiArray::SharedPtr msg);
+  void
+  gaitScheduleCallback(const std_msgs::msg::Float32MultiArray::SharedPtr msg);
   void timerCallback() {}
   geometry_msgs::msg::PoseArray generateGivePawPosition();
 };
