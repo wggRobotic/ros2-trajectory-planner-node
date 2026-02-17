@@ -55,5 +55,5 @@ private:
     std::array<Eigen::Vector2d, 4> resized_foot_direction_vectors) const;
 
   std::array<std::vector<Eigen::Vector3d>, 4> calculateFootVel(
-    std::array<std::vector<Eigen::Vector3d>, 4> target_pos) const;
+    const std::array<std::vector<Eigen::Vector3d>, 4> &target_pos) const;
 };

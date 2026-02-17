@@ -182,32 +182,53 @@ std::array<std::vector<Eigen::Vector3d>, 4> Planner::calculateFootPos(
       const auto &base = base_pose.poses[leg_id].position;
       Eigen::Vector3d base_pos(base.x, base.y, base.z);
       Eigen::Vector2d movement = resized_foot_direction_vectors[leg_id];
-
       std::vector<Eigen::Vector3d> leg_points;
 
-      // Point 0: Back (on ground)
-      Eigen::Vector3d p_back
+      // 0
+      Eigen::Vector3d p_back_floor
         = base_pos + Eigen::Vector3d(-movement(0), -movement(1), 0.0);
-      leg_points.push_back(p_back);
+      leg_points.push_back(p_back_floor);
 
-      // Point 1: Middle in air (swing peak - halfway between back and front,
-      // elevated)
+      // 1
+      Eigen::Vector3d p_back_air
+        = base_pos
+          + Eigen::Vector3d(-movement(0) * 1.33, -movement(1) * 1.33,
+                            step_height_ * 0.33);
+      leg_points.push_back(p_back_air);
+
+      // 2
       Eigen::Vector3d p_mid_air
         = base_pos + Eigen::Vector3d(0.0, 0.0, step_height_);
       leg_points.push_back(p_mid_air);
 
-      // Point 2: Front (on ground, same height as back)
-      Eigen::Vector3d p_front
-        = base_pos + Eigen::Vector3d(movement(0), movement(1), 0.0);
-      leg_points.push_back(p_front);
+      // 3
+      Eigen::Vector3d p_front_air
+        = base_pos
+          + Eigen::Vector3d(movement(0) * 1.33, movement(1) * 1.33,
+                            step_height_ * 0.33);
+      leg_points.push_back(p_front_air);
 
-      // Point 3: Mid floor (halfway between front and back on ground)
-      Eigen::Vector3d p_mid_floor
-        = base_pos; // Exactly at base position on ground
+      // 4
+      Eigen::Vector3d p_front_floor
+        = base_pos + Eigen::Vector3d(movement(0), movement(1), 0.0);
+      leg_points.push_back(p_front_floor);
+
+      // 5
+      Eigen::Vector3d p_front_mid_floor
+        = base_pos + Eigen::Vector3d(movement(0) / 2, movement(1) / 2, 0.0);
+      leg_points.push_back(p_front_mid_floor);
+
+      // 6
+      Eigen::Vector3d p_mid_floor = base_pos;
       leg_points.push_back(p_mid_floor);
 
-      // Point 4: Back (closes the loop)
-      leg_points.push_back(p_back);
+      // 7
+      Eigen::Vector3d p_back_mid_floor
+        = base_pos + Eigen::Vector3d(-movement(0) / 2, -movement(1) / 2, 0.0);
+      leg_points.push_back(p_back_mid_floor);
+
+      // 8
+      leg_points.push_back(p_back_floor);
 
       foot_target_positions[leg_id] = leg_points;
     }
@@ -215,7 +236,7 @@ std::array<std::vector<Eigen::Vector3d>, 4> Planner::calculateFootPos(
 };
 
 std::array<std::vector<Eigen::Vector3d>, 4> Planner::calculateFootVel(
-  std::array<std::vector<Eigen::Vector3d>, 4> target_pos) const
+  const std::array<std::vector<Eigen::Vector3d>, 4> &target_pos) const
 {
   std::array<std::vector<Eigen::Vector3d>, 4> control_velocities;
   for(size_t leg_id = 0; leg_id < 4; ++leg_id)
@@ -225,35 +246,62 @@ std::array<std::vector<Eigen::Vector3d>, 4> Planner::calculateFootVel(
 
       double T = 1.0;
 
-      const auto &p_back = points[0];
-      const auto &p_mid_air = points[1];
-      const auto &p_front = points[2];
-      const auto &p_mid_floor = points[3];
+      const auto &p_back_floor = points[0];
+      const auto &p_back_air = points[1];
+      const auto &p_mid_air = points[2];
+      const auto &p_front_air = points[3];
 
-      // Calculate horizontal movement vector (back to front in x,y only)
-      Eigen::Vector3d horizontal_direction = p_front - p_back;
-      horizontal_direction(2) = 0.0; // Zero out z-component
+      const auto &p_front_floor = points[4];
+      const auto &p_front_mid_floor = points[5];
+      const auto &p_mid_floor = points[6];
+      const auto &p_back_mid_floor = points[7];
 
-      // Point 0 (Back start): horizontal velocity for lift-off
-      Eigen::Vector3d v0 = Eigen::Vector3d::Zero();
-      leg_velocities.push_back(v0);
+      Eigen::Vector3d horizontal_direction_floor
+        = p_back_floor -p_front_floor;
+      horizontal_direction_floor(2) = 0.0; // zero out z-component
 
-      // Point 1 (Mid air): symmetric velocity at peak of swing
-      Eigen::Vector3d v_mid_air = horizontal_direction / (2.0 * T);
+      Eigen::Vector3d horizontal_direction_air = p_front_air - p_back_air;
+      horizontal_direction_air(2) = 0.0; // zero out z-component
+
+      Eigen::Vector3d vertical_direction_back
+        = p_mid_air -p_back_floor;
+      vertical_direction_back(0) = 0.0; // zero out x-component
+      vertical_direction_back(1) = 0.0; // zero out y-component
+
+      Eigen::Vector3d vertical_direction_front = p_front_floor - p_mid_air;
+      vertical_direction_front(0) = 0.0; // zero out x-component
+      vertical_direction_front(1) = 0.0; // zero out y-component
+     
+      Eigen::Vector3d v_back_floor = (p_back_air-p_back_mid_floor)/(4.0*T);
+      v_back_floor(2)=0.0;
+      leg_velocities.push_back(v_back_floor);
+      
+      Eigen::Vector3d v_back_air = vertical_direction_back/(2.0 * T);
+      leg_velocities.push_back(v_back_air);
+ 
+      Eigen::Vector3d v_mid_air = horizontal_direction_air/(2.0 * T);
       leg_velocities.push_back(v_mid_air);
 
-      // Point 2 (Front): horizontal velocity for touch-down (symmetric to back)
-      Eigen::Vector3d v2 = Eigen::Vector3d::Zero();
-      leg_velocities.push_back(v2);
+      Eigen::Vector3d v_front_air = vertical_direction_front/(2.0 * T);
+      leg_velocities.push_back(v_front_air);
 
-      // Point 3 (Mid floor): horizontal velocity during stance (opposite
-      // direction)
-      Eigen::Vector3d v_mid_floor = -horizontal_direction / (2.0 * T);
+      Eigen::Vector3d v_front_floor = (p_front_mid_floor-p_front_air)/(4.0*T);
+      v_front_floor(2)=0.0;
+      leg_velocities.push_back(v_front_floor);
+
+      Eigen::Vector3d v_front_mid_floor = horizontal_direction_floor/(4.0*T);
+      leg_velocities.push_back(v_front_mid_floor);
+
+      Eigen::Vector3d v_mid_floor = horizontal_direction_floor/(4.0*T);
       leg_velocities.push_back(v_mid_floor);
 
-      // Point 4 (Back end): same as start for smooth loop closure
-      leg_velocities.push_back(Eigen::Vector3d::Zero());
+      Eigen::Vector3d v_back_mid_floor = horizontal_direction_floor/(4.0*T);
+      leg_velocities.push_back(v_back_mid_floor);
 
+      // loop
+      leg_velocities.push_back(v_back_floor );
+
+      
       control_velocities[leg_id] = leg_velocities;
     }
   return control_velocities;
