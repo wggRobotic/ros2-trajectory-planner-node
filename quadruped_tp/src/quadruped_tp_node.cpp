@@ -7,12 +7,12 @@ using namespace std::chrono_literals;
 QuadrupedTPNode::QuadrupedTPNode() : Node("quadruped_tp_node")
 {
   this->declare_parameter<double>("step_height", 0.035);
-  this->declare_parameter<double>("max_step_length", 0.10);
+  this->declare_parameter<double>("max_step_length", 0.08);
   this->declare_parameter<double>("stand_height", 0.18);
   this->declare_parameter<double>("gait_duration_time", 1.5);
   this->declare_parameter<double>("robot_width", 0.07);
   this->declare_parameter<double>("robot_length", 0.26);
-  this->declare_parameter<double>("limb_length_hip_to_shoulder", 0.08);
+  this->declare_parameter<double>("limb_length_hip_to_shoulder", 0.065);
 
   robot_width_ = this->get_parameter("robot_width").as_double();
   robot_length_ = this->get_parameter("robot_length").as_double();
