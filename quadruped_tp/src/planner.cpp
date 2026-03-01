@@ -76,17 +76,17 @@ std::array<Eigen::Vector2d, 4> Planner::calculateFootDirectionVectors(
 
       std::array<Eigen::Vector2d, 4> angular_deltas;
       angular_deltas[0]
-        = Eigen::Vector2d(-angular_velocity_component(0),
-                          angular_velocity_component(1)); // Front Left
+        = Eigen::Vector2d(angular_velocity_component(0),
+                          -angular_velocity_component(1)); // Front Left
       angular_deltas[1]
-        = Eigen::Vector2d(angular_velocity_component(0),
-                          angular_velocity_component(1)); // Front Right
-      angular_deltas[2]
         = Eigen::Vector2d(-angular_velocity_component(0),
-                          -angular_velocity_component(1)); // Back Left
-      angular_deltas[3]
+                          -angular_velocity_component(1)); // Front Right
+      angular_deltas[2]
         = Eigen::Vector2d(angular_velocity_component(0),
-                          -angular_velocity_component(1)); // Back Right
+                          angular_velocity_component(1)); // Back Left
+      angular_deltas[3]
+        = Eigen::Vector2d(-angular_velocity_component(0),
+                          angular_velocity_component(1)); // Back Right
 
       for(size_t i = 0; i < foot_direction_vectors.size(); i++)
         {
@@ -186,13 +186,13 @@ std::array<std::vector<Eigen::Vector3d>, 4> Planner::calculateFootPos(
 
       // 0
       Eigen::Vector3d p_back_floor
-        = base_pos + Eigen::Vector3d(-movement(0), -movement(1), 0.0);
+        = base_pos + Eigen::Vector3d(-movement(0)*0.6, -movement(1)*0.6, 0.0);
       leg_points.push_back(p_back_floor);
 
       // 1
       Eigen::Vector3d p_back_air
         = base_pos
-          + Eigen::Vector3d(-movement(0) * 1.33, -movement(1) * 1.33,
+          + Eigen::Vector3d(-movement(0) , -movement(1),
                             step_height_ * 0.33);
       leg_points.push_back(p_back_air);
 
@@ -204,18 +204,18 @@ std::array<std::vector<Eigen::Vector3d>, 4> Planner::calculateFootPos(
       // 3
       Eigen::Vector3d p_front_air
         = base_pos
-          + Eigen::Vector3d(movement(0) * 1.33, movement(1) * 1.33,
+          + Eigen::Vector3d(movement(0) , movement(1) ,
                             step_height_ * 0.33);
       leg_points.push_back(p_front_air);
 
       // 4
       Eigen::Vector3d p_front_floor
-        = base_pos + Eigen::Vector3d(movement(0), movement(1), 0.0);
+        = base_pos + Eigen::Vector3d(movement(0)*0.6, movement(1)*0.6, 0.0);
       leg_points.push_back(p_front_floor);
 
       // 5
       Eigen::Vector3d p_front_mid_floor
-        = base_pos + Eigen::Vector3d(movement(0) / 2, movement(1) / 2, 0.0);
+        = base_pos + Eigen::Vector3d(movement(0) *0.3, movement(1) *0.3, 0.0);
       leg_points.push_back(p_front_mid_floor);
 
       // 6
@@ -224,7 +224,7 @@ std::array<std::vector<Eigen::Vector3d>, 4> Planner::calculateFootPos(
 
       // 7
       Eigen::Vector3d p_back_mid_floor
-        = base_pos + Eigen::Vector3d(-movement(0) / 2, -movement(1) / 2, 0.0);
+        = base_pos + Eigen::Vector3d(-movement(0) *0.3, -movement(1) *0.3, 0.0);
       leg_points.push_back(p_back_mid_floor);
 
       // 8
