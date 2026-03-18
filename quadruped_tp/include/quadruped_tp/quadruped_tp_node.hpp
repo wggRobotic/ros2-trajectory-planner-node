@@ -48,16 +48,15 @@ private:
   rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr foot_targets_pub;
   rclcpp::Publisher<trajectory_msgs::msg::MultiDOFJointTrajectory>::SharedPtr
     multi_dof_foot_targets_pub;
-  rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr activate_give_paw_srv;
+  rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr activate_locomotion_srv;
   geometry_msgs::msg::PoseArray::SharedPtr give_paw_msg;
 
   // Member functions
-  void activatePawCallback(
+  void activateLocomotionCallback(
     const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
     std::shared_ptr<std_srvs::srv::SetBool::Response> response);
   void cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg);
   void
   gaitScheduleCallback(const std_msgs::msg::Float32MultiArray::SharedPtr msg);
   void timerCallback() {}
-  geometry_msgs::msg::PoseArray generateGivePawPosition();
 };

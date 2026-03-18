@@ -51,8 +51,8 @@ QuadrupedTPNode::QuadrupedTPNode() : Node("quadruped_tp_node")
     = this->create_publisher<trajectory_msgs::msg::MultiDOFJointTrajectory>(
       "/multi_dof_foot_contacts/mpc", 10);
 
-  activate_give_paw_srv = this->create_service<std_srvs::srv::SetBool>(
-    "/activate_paw", std::bind(&QuadrupedTPNode::activatePawCallback, this,
+  activate_locomotion_srv = this->create_service<std_srvs::srv::SetBool>(
+    "/activate_locomotion", std::bind(&QuadrupedTPNode::activateLocomotionCallback, this,
                                std::placeholders::_1, std::placeholders::_2));
 
   locomotion_activated = true;
@@ -63,21 +63,19 @@ QuadrupedTPNode::QuadrupedTPNode() : Node("quadruped_tp_node")
   foot_targets_pub->publish(planner_->generateBasePosition());
 };
 
-void QuadrupedTPNode::activatePawCallback(
+void QuadrupedTPNode::activateLocomotionCallback(
   const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
   std::shared_ptr<std_srvs::srv::SetBool::Response> response)
 {
   if(request->data)
     {
-      locomotion_activated = false;
-      foot_targets_pub->publish(generateGivePawPosition());
-      // sit down and get paw
+      locomotion_activated = true;
     }
   else
     {
-      locomotion_activated = true;
-      // return to std position and walk
+      locomotion_activated = false;
     }
+
   response->message = true;
 }
 
@@ -200,39 +198,6 @@ void QuadrupedTPNode::gaitScheduleCallback(
   multi_dof_foot_targets.points.clear();
 
   gait_schedule_msg = msg;
-}
-
-geometry_msgs::msg::PoseArray QuadrupedTPNode::generateGivePawPosition()
-{
-  geometry_msgs::msg::PoseArray foot_targets;
-  foot_targets.header.stamp = this->now();
-  foot_targets.header.frame_id = "base_link";
-
-  geometry_msgs::msg::Pose pose_fl;
-  pose_fl.position.x = 0.34;
-  pose_fl.position.y = 0.10;
-  pose_fl.position.z = -0.10;
-  foot_targets.poses.push_back(pose_fl);
-
-  geometry_msgs::msg::Pose pose_fr;
-  pose_fr.position.x = 0.10;
-  pose_fr.position.y = -0.02;
-  pose_fr.position.z = -0.26;
-  foot_targets.poses.push_back(pose_fr);
-
-  geometry_msgs::msg::Pose pose_bl;
-  pose_bl.position.x = -0.07;
-  pose_bl.position.y = 0.10;
-  pose_bl.position.z = -0.16;
-  foot_targets.poses.push_back(pose_bl);
-
-  geometry_msgs::msg::Pose pose_br;
-  pose_br.position.x = -0.07;
-  pose_br.position.y = -0.10;
-  pose_br.position.z = -0.16;
-  foot_targets.poses.push_back(pose_br);
-
-  return foot_targets;
 }
 
 int main(int argc, char **argv)
