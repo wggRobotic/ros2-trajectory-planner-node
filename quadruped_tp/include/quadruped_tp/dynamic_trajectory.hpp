@@ -10,8 +10,8 @@
 class DynamicTrajectory
 {
 public:
-  DynamicTrajectory(double A,double T_0, double y_0, double y_1,double j);
-
+  DynamicTrajectory(double A,double T_0, double y_0, double y_1,double j,double v);
+  std::vector<Eigen::Vector3d> get_state(double t);
 private:
   double T_sw;
   double T_st;
@@ -22,6 +22,13 @@ private:
   double T_0;
   double T_1;
   double j;
+  double v;
+  std::vector<double> coeffs_x_I;
+  std::vector<double> coeffs_y_I;
+  std::vector<double> coeffs_x_II;
+  std::vector<double> coeffs_y_II;
+  std::vector<Eigen::Vector3d> get_stance(double t_st);
+  std::vector<Eigen::Vector3d> get_swing(double t_sw);
   Eigen::Vector3d eval_poly(double t, const std::vector<double>& coeffs);
   std::vector<double> calculate_coeffs_x_I();
   std::vector<double> calculate_coeffs_y_I();

@@ -1,9 +1,10 @@
 #include <cmath>
 #include <cstddef>
 #include <quadruped_tp/dynamic_trajectory.hpp>
+#include <vector>
 
 DynamicTrajectory::DynamicTrajectory(double A, double T_0, double y_0,
-                                     double y_1, double j)
+                                     double y_1, double j, double v)
 {
   this->T_st = 0.5;
   this->T_sw = 0.5;
@@ -13,6 +14,8 @@ DynamicTrajectory::DynamicTrajectory(double A, double T_0, double y_0,
   this->y_0 = y_0;
   this->y_1 = y_1;
   this->j = j;
+  this->v = v;
+  this->step_length = v * T_st;
 }
 
 Eigen::Vector3d eval_poly(double t, const std::vector<double> &coeffs)
@@ -34,10 +37,332 @@ Eigen::Vector3d eval_poly(double t, const std::vector<double> &coeffs)
   return {p, v, a};
 }
 
-std::vector<double> DynamicTrajectory::calculate_coeffs_x_I() { return {}; }
+std::vector<double> DynamicTrajectory::calculate_coeffs_x_I()
+{
+  std::vector<double> coeffs(7);
+  coeffs[0] = v * T_st - step_length / 2;
+  coeffs[1] = v;
+  double d1 = 96 * std::pow(T_0, 5) * std::pow(T_sw, 4)
+              - 90 * std::pow(T_0, 4) * std::pow(T_sw, 5)
+              + 20 * std::pow(T_0, 3) * std::pow(T_sw, 6);
+  double d2 = 48 * std::pow(T_0, 5) * std::pow(T_sw, 5)
+              - 45 * std::pow(T_0, 4) * std::pow(T_sw, 6)
+              + 10 * std::pow(T_0, 3) * std::pow(T_sw, 7);
+  coeffs[4]
+    = (-3840 * std::pow(T_0, 5) * T_st * v - 1920 * std::pow(T_0, 5) * T_sw * v
+       + 3840 * std::pow(T_0, 5) * step_length / 2
+       + 2400 * std::pow(T_0, 4) * T_st * T_sw * v
+       + 1200 * std::pow(T_0, 4) * std::pow(T_sw, 2) * v
+       - 2400 * std::pow(T_0, 4) * T_sw * step_length / 2
+       - 5 * std::pow(T_sw, 6) * v)
+      / d1;
+  coeffs[5]
+    = (2304 * std::pow(T_0, 5) * T_st * v + 1152 * std::pow(T_0, 5) * T_sw * v
+       - 2304 * std::pow(T_0, 5) * step_length / 2
+       - 960 * std::pow(T_0, 3) * T_st * std::pow(T_sw, 2) * v
+       - 480 * std::pow(T_0, 3) * std::pow(T_sw, 3) * v
+       + 960 * std::pow(T_0, 3) * std::pow(T_sw, 2) * step_length / 2
+       + 9 * std::pow(T_sw, 6) * v)
+      / d2;
+  coeffs[6]
+    = (-1920 * std::pow(T_0, 4) * T_st * v - 960 * std::pow(T_0, 4) * T_sw * v
+       + 1920 * std::pow(T_0, 4) * step_length / 2
+       + 1280 * std::pow(T_0, 3) * T_st * T_sw * v
+       + 640 * std::pow(T_0, 3) * std::pow(T_sw, 2) * v
+       - 1280 * std::pow(T_0, 3) * T_sw * step_length / 2
+       - 8 * std::pow(T_sw, 5) * v)
+      / d2;
+  return coeffs;
+}
 
-std::vector<double> DynamicTrajectory::calculate_coeffs_y_I() { return {}; }
+std::vector<double> DynamicTrajectory::calculate_coeffs_y_I()
+{
+  std::vector<double> coeffs(8);
+  coeffs[0] = -y_0;
+  coeffs[1] = stance_amplitude * M_PI * v / step_length;
+  coeffs[2] = 0;
+  coeffs[3] = -stance_amplitude * std::pow(M_PI, 3)
+              * (std::pow(v, 3) / (6 * std::pow(step_length, 3)));
+  coeffs[4] = (0.333333333333333
+               * (-480.0 * stance_amplitude * std::pow(step_length, 2) * T_sw
+                    * M_PI * v
+                  + 4.0 * stance_amplitude * std::pow(T_sw, 3)
+                      * std::pow(M_PI, 3) * std::pow(v, 3)
+                  - std::pow(step_length, 3) * std::pow(T_sw, 3) * j
+                  + 1680.0 * std::pow(step_length, 3) * y_0
+                  + 1680.0 * std::pow(step_length, 3) * y_1)
+               / (std::pow(step_length, 3) * std::pow(T_sw, 4)));
+  coeffs[5]
+    = (720.0 * stance_amplitude * std::pow(step_length, 2) * T_sw * M_PI * v
+       - 4.0 * stance_amplitude * std::pow(T_sw, 3) * std::pow(M_PI, 3)
+           * std::pow(v, 3)
+       + 2.0 * std::pow(step_length, 3) * std::pow(T_sw, 3) * j
+       - 2688.0 * std::pow(step_length, 3) * y_0
+       - 2688.0 * std::pow(step_length, 3) * y_1)
+      / (std::pow(step_length, 3) * std::pow(T_sw, 5));
 
-std::vector<double> DynamicTrajectory::calculate_coeffs_x_II() { return {}; }
+  coeffs[6] = (0.333333333333333
+               * (-3456.0 * stance_amplitude * std::pow(step_length, 2) * T_sw
+                    * M_PI * v
+                  + 16.0 * stance_amplitude * std::pow(T_sw, 3)
+                      * std::pow(M_PI, 3) * std::pow(v, 3)
+                  - 12.0 * std::pow(step_length, 3) * std::pow(T_sw, 3) * j
+                  + 13440.0 * std::pow(step_length, 3) * y_0
+                  + 13440.0 * std::pow(step_length, 3) * y_1)
+               / (std::pow(step_length, 3) * std::pow(T_sw, 6)));
+  coeffs[7] = (0.333333333333333
+               * (1920.0 * stance_amplitude * std::pow(step_length, 2) * T_sw
+                    * M_PI * v
+                  - 8.0 * stance_amplitude * std::pow(T_sw, 3)
+                      * std::pow(M_PI, 3) * std::pow(v, 3)
+                  + 8.0 * std::pow(step_length, 3) * std::pow(T_sw, 3) * j
+                  - 7680.0 * std::pow(step_length, 3) * y_0
+                  - 7680.0 * std::pow(step_length, 3) * y_1)
+               / (std::pow(step_length, 3) * std::pow(T_sw, 7)));
+  return coeffs;
+}
 
-std::vector<double> DynamicTrajectory::calculate_coeffs_y_II() { return {}; }
+std::vector<double> DynamicTrajectory::calculate_coeffs_x_II()
+{
+  std::vector<double> coeffs(7);
+  coeffs[0]
+    = (-480 * std::pow(T_1, 5) * T_sw * v
+       - 864 * std::pow(T_1, 5) * step_length / 2
+       + 1590 * std::pow(T_1, 4) * std::pow(T_sw, 2) * v
+       + 2790 * std::pow(T_1, 4) * T_sw * step_length / 2
+       - 1900 * std::pow(T_1, 3) * std::pow(T_sw, 3) * v
+       - 3180 * std::pow(T_1, 3) * std::pow(T_sw, 2) * step_length / 2
+       + 960 * std::pow(T_1, 2) * std::pow(T_sw, 4) * v
+       + 1440 * std::pow(T_1, 2) * std::pow(T_sw, 3) * step_length / 2
+       - 180 * T_1 * std::pow(T_sw, 5) * v
+       - 180 * T_1 * std::pow(T_sw, 4) * step_length / 2
+       + 7 * std::pow(T_sw, 6) * v - 6 * std::pow(T_sw, 5) * step_length / 2)
+      / (96 * std::pow(T_1, 5) - 390 * std::pow(T_1, 4) * T_sw
+         + 620 * std::pow(T_1, 3) * std::pow(T_sw, 2)
+         - 480 * std::pow(T_1, 2) * std::pow(T_sw, 3)
+         + 180 * T_1 * std::pow(T_sw, 4) - 26 * std::pow(T_sw, 5));
+  coeffs[1] = (1968 * std::pow(T_1, 5) * T_sw * v
+               + 3840 * std::pow(T_1, 5) * step_length / 2
+               - 6435 * std::pow(T_1, 4) * std::pow(T_sw, 2) * v
+               - 12480 * std::pow(T_1, 4) * T_sw * step_length / 2
+               + 7510 * std::pow(T_1, 3) * std::pow(T_sw, 3) * v
+               + 14400 * std::pow(T_1, 3) * std::pow(T_sw, 2) * step_length / 2
+               - 3600 * std::pow(T_1, 2) * std::pow(T_sw, 4) * v
+               - 6720 * std::pow(T_1, 2) * std::pow(T_sw, 3) * step_length / 2
+               + 570 * T_1 * std::pow(T_sw, 5) * v
+               + 960 * T_1 * std::pow(T_sw, 4) * step_length / 2)
+              / (48 * std::pow(T_1, 5) * T_sw
+                 - 195 * std::pow(T_1, 4) * std::pow(T_sw, 2)
+                 + 310 * std::pow(T_1, 3) * std::pow(T_sw, 3)
+                 - 240 * std::pow(T_1, 2) * std::pow(T_sw, 4)
+                 + 90 * T_1 * std::pow(T_sw, 5) - 13 * std::pow(T_sw, 6));
+  coeffs[2] = (-5760 * std::pow(T_1, 5) * T_sw * v
+               - 11520 * std::pow(T_1, 5) * step_length / 2
+               + 18000 * std::pow(T_1, 4) * std::pow(T_sw, 2) * v
+               + 36000 * std::pow(T_1, 4) * T_sw * step_length / 2
+               - 19200 * std::pow(T_1, 3) * std::pow(T_sw, 3) * v
+               - 38400 * std::pow(T_1, 3) * std::pow(T_sw, 2) * step_length / 2
+               + 7200 * std::pow(T_1, 2) * std::pow(T_sw, 4) * v
+               + 14400 * std::pow(T_1, 2) * std::pow(T_sw, 3) * step_length / 2
+               - 285 * std::pow(T_sw, 6) * v
+               - 480 * std::pow(T_sw, 5) * step_length / 2)
+              / (48 * std::pow(T_1, 5) * std::pow(T_sw, 2)
+                 - 195 * std::pow(T_1, 4) * std::pow(T_sw, 3)
+                 + 310 * std::pow(T_1, 3) * std::pow(T_sw, 4)
+                 - 240 * std::pow(T_1, 2) * std::pow(T_sw, 5)
+                 + 90 * T_1 * std::pow(T_sw, 6) - 13 * std::pow(T_sw, 7));
+  coeffs[3] = (7680 * std::pow(T_1, 5) * T_sw * v
+               + 15360 * std::pow(T_1, 5) * step_length / 2
+               - 21600 * std::pow(T_1, 4) * std::pow(T_sw, 2) * v
+               - 43200 * std::pow(T_1, 4) * T_sw * step_length / 2
+               + 17600 * std::pow(T_1, 3) * std::pow(T_sw, 3) * v
+               + 35200 * std::pow(T_1, 3) * std::pow(T_sw, 2) * step_length / 2
+               - 4800 * T_1 * std::pow(T_sw, 5) * v
+               - 9600 * T_1 * std::pow(T_sw, 4) * step_length / 2
+               + 1200 * std::pow(T_sw, 6) * v
+               + 2240 * std::pow(T_sw, 5) * step_length / 2)
+              / (48 * std::pow(T_1, 5) * std::pow(T_sw, 3)
+                 - 195 * std::pow(T_1, 4) * std::pow(T_sw, 4)
+                 + 310 * std::pow(T_1, 3) * std::pow(T_sw, 5)
+                 - 240 * std::pow(T_1, 2) * std::pow(T_sw, 6)
+                 + 90 * T_1 * std::pow(T_sw, 7) - 13 * std::pow(T_sw, 8));
+  coeffs[4] = (-9600 * std::pow(T_1, 5) * T_sw * v
+               - 19200 * std::pow(T_1, 5) * step_length / 2
+               + 20400 * std::pow(T_1, 4) * std::pow(T_sw, 2) * v
+               + 40800 * std::pow(T_1, 4) * T_sw * step_length / 2
+               - 26400 * std::pow(T_1, 2) * std::pow(T_sw, 4) * v
+               - 52800 * std::pow(T_1, 2) * std::pow(T_sw, 3) * step_length / 2
+               + 19200 * T_1 * std::pow(T_sw, 5) * v
+               + 38400 * T_1 * std::pow(T_sw, 4) * step_length / 2
+               - 3755 * std::pow(T_sw, 6) * v
+               - 7200 * std::pow(T_sw, 5) * step_length / 2)
+              / (96 * std::pow(T_1, 5) * std::pow(T_sw, 4)
+                 - 390 * std::pow(T_1, 4) * std::pow(T_sw, 5)
+                 + 620 * std::pow(T_1, 3) * std::pow(T_sw, 6)
+                 - 480 * std::pow(T_1, 2) * std::pow(T_sw, 7)
+                 + 180 * T_1 * std::pow(T_sw, 8) - 26 * std::pow(T_sw, 9));
+  coeffs[5] = (1152 * std::pow(T_1, 5) * T_sw * v
+               + 2304 * std::pow(T_1, 5) * step_length / 2
+               - 8160 * std::pow(T_1, 3) * std::pow(T_sw, 3) * v
+               - 16320 * std::pow(T_1, 3) * std::pow(T_sw, 2) * step_length / 2
+               + 12960 * std::pow(T_1, 2) * std::pow(T_sw, 4) * v
+               + 25920 * std::pow(T_1, 2) * std::pow(T_sw, 3) * step_length / 2
+               - 7200 * T_1 * std::pow(T_sw, 5) * v
+               - 14400 * T_1 * std::pow(T_sw, 4) * step_length / 2
+               + 1287 * std::pow(T_sw, 6) * v
+               + 2496 * std::pow(T_sw, 5) * step_length / 2)
+              / (48 * std::pow(T_1, 5) * std::pow(T_sw, 5)
+                 - 195 * std::pow(T_1, 4) * std::pow(T_sw, 6)
+                 + 310 * std::pow(T_1, 3) * std::pow(T_sw, 7)
+                 - 240 * std::pow(T_1, 2) * std::pow(T_sw, 8)
+                 + 90 * T_1 * std::pow(T_sw, 9) - 13 * std::pow(T_sw, 10));
+  coeffs[6] = (-960 * std::pow(T_1, 4) * T_sw * v
+               - 1920 * std::pow(T_1, 4) * step_length / 2
+               + 3200 * std::pow(T_1, 3) * std::pow(T_sw, 2) * v
+               + 6400 * std::pow(T_1, 3) * T_sw * step_length / 2
+               - 3840 * std::pow(T_1, 2) * std::pow(T_sw, 3) * v
+               - 7680 * std::pow(T_1, 2) * std::pow(T_sw, 2) * step_length / 2
+               + 1920 * T_1 * std::pow(T_sw, 4) * v
+               + 3840 * T_1 * std::pow(T_sw, 3) * step_length / 2
+               - 328 * std::pow(T_sw, 5) * v
+               - 640 * std::pow(T_sw, 4) * step_length / 2)
+              / (48 * std::pow(T_1, 5) * std::pow(T_sw, 5)
+                 - 195 * std::pow(T_1, 4) * std::pow(T_sw, 6)
+                 + 310 * std::pow(T_1, 3) * std::pow(T_sw, 7)
+                 - 240 * std::pow(T_1, 2) * std::pow(T_sw, 8)
+                 + 90 * T_1 * std::pow(T_sw, 9) - 13 * std::pow(T_sw, 10));
+  return coeffs;
+}
+
+std::vector<double> DynamicTrajectory::calculate_coeffs_y_II()
+{
+  std::vector<double> coeffs(8);
+  coeffs[0]
+    = (294 * stance_amplitude * std::pow(step_length, 2) * T_sw * M_PI * v
+       - stance_amplitude * std::pow(T_sw, 3) * std::pow(M_PI, 3)
+           * std::pow(v, 3)
+       - 2 * std::pow(step_length, 3) * std::pow(T_sw, 3) * j
+       - 1254 * std::pow(step_length, 3) * y_0
+       - 1248 * std::pow(step_length, 3) * y_1)
+      / (6 * std::pow(step_length, 3));
+  coeffs[1]
+    = (-3174 * stance_amplitude * std::pow(step_length, 2) * T_sw * M_PI * v
+       + 11 * stance_amplitude * std::pow(T_sw, 3) * std::pow(M_PI, 3)
+           * std::pow(v, 3)
+       + 20 * std::pow(step_length, 3) * std::pow(T_sw, 3) * j
+       + 13440 * std::pow(step_length, 3) * y_0
+       + 13440 * std::pow(step_length, 3) * y_1)
+      / (6 * std::pow(step_length, 3) * T_sw);
+  coeffs[2]
+    = (4800 * stance_amplitude * std::pow(step_length, 2) * T_sw * M_PI * v
+       - 17 * stance_amplitude * std::pow(T_sw, 3) * std::pow(M_PI, 3)
+           * std::pow(v, 3)
+       - 28 * std::pow(step_length, 3) * std::pow(T_sw, 3) * j
+       - 20160 * std::pow(step_length, 3) * y_0
+       - 20160 * std::pow(step_length, 3) * y_1)
+      / (2 * std::pow(step_length, 3) * std::pow(T_sw, 2));
+  coeffs[3]
+    = (-11840 * stance_amplitude * std::pow(step_length, 2) * T_sw * M_PI * v
+       + 43 * stance_amplitude * std::pow(T_sw, 3) * std::pow(M_PI, 3)
+           * std::pow(v, 3)
+       + 64 * std::pow(step_length, 3) * std::pow(T_sw, 3) * j
+       + 49280 * std::pow(step_length, 3) * y_0
+       + 49280 * std::pow(step_length, 3) * y_1)
+      / (2 * std::pow(step_length, 3) * std::pow(T_sw, 3));
+  coeffs[4]
+    = (8560 * stance_amplitude * std::pow(step_length, 2) * T_sw * M_PI * v
+       - 32 * stance_amplitude * std::pow(T_sw, 3) * std::pow(M_PI, 3)
+           * std::pow(v, 3)
+       - 43 * std::pow(step_length, 3) * std::pow(T_sw, 3) * j
+       - 35280 * std::pow(step_length, 3) * y_0
+       - 35280 * std::pow(step_length, 3) * y_1)
+      / (std::pow(step_length, 3) * std::pow(T_sw, 4));
+  coeffs[5]
+    = (-7248 * stance_amplitude * std::pow(step_length, 2) * T_sw * M_PI * v
+       + 28 * stance_amplitude * std::pow(T_sw, 3) * std::pow(M_PI, 3)
+           * std::pow(v, 3)
+       + 34 * std::pow(step_length, 3) * std::pow(T_sw, 3) * j
+       + 29568 * std::pow(step_length, 3) * y_0
+       + 29568 * std::pow(step_length, 3) * y_1)
+      / (std::pow(step_length, 3) * std::pow(T_sw, 5));
+  coeffs[6]
+    = (9984 * stance_amplitude * std::pow(step_length, 2) * T_sw * M_PI * v
+       - 40 * stance_amplitude * std::pow(T_sw, 3) * std::pow(M_PI, 3)
+           * std::pow(v, 3)
+       - 44 * std::pow(step_length, 3) * std::pow(T_sw, 3) * j
+       - 40320 * std::pow(step_length, 3) * y_0
+       - 40320 * std::pow(step_length, 3) * y_1)
+      / (3 * std::pow(step_length, 3) * std::pow(T_sw, 6));
+  coeffs[7]
+    = (-1920 * stance_amplitude * std::pow(step_length, 2) * T_sw * M_PI * v
+       + 8 * stance_amplitude * std::pow(T_sw, 3) * std::pow(M_PI, 3)
+           * std::pow(v, 3)
+       + 8 * std::pow(step_length, 3) * std::pow(T_sw, 3) * j
+       + 7680 * std::pow(step_length, 3) * y_0
+       + 7680 * std::pow(step_length, 3) * y_1)
+      / (3 * std::pow(step_length, 3) * std::pow(T_sw, 7));
+
+  return coeffs;
+}
+
+std::vector<Eigen::Vector3d> DynamicTrajectory::get_state(double t)
+{
+  t = std::fmod(t, 1.0);
+  if(t < 0.5)
+    {
+      return get_stance(t);
+    }
+  else
+    {
+      return get_swing(t - T_st);
+    }
+}
+
+std::vector<Eigen::Vector3d> DynamicTrajectory::get_stance(double t_st)
+{
+  Eigen::Vector3d pos;
+  pos.x() = v * t_st - step_length / 2;
+  pos.y() = 0.0;
+  pos.z()
+    = -stance_amplitude * cos(M_PI * (0.5 - (v * t_st) / step_length)) - y_0;
+  Eigen::Vector3d vel;
+  vel.x() = v;
+  vel.y() = 0.0;
+  vel.z() = -stance_amplitude * sin(M_PI * (0.5 - (v * t_st) / step_length))
+            * (M_PI * v / step_length);
+  Eigen::Vector3d acc;
+  acc.x() = 0.0;
+  acc.y() = 0.0;
+  acc.z() = stance_amplitude * cos(M_PI * (0.5 - (v * t_st) / step_length))
+            * std::pow(M_PI * v / step_length, 2);
+  return {pos, vel, acc};
+}
+
+std::vector<Eigen::Vector3d> DynamicTrajectory::get_swing(double t_sw)
+{
+  Eigen::Vector3d x;
+  Eigen::Vector3d z;
+  if(t_sw < (T_sw / 2))
+    {
+      x = eval_poly(t_sw, coeffs_x_I);
+      z = eval_poly(t_sw, coeffs_y_I);
+    }
+  else
+    {
+      x = eval_poly(t_sw, coeffs_x_II);
+      z = eval_poly(t_sw, coeffs_y_II);
+    }
+  Eigen::Vector3d pos;
+  pos.x() = x.x();
+  pos.y() = 0.0;
+  pos.z() = z.x();
+  Eigen::Vector3d vel;
+  vel.x() = x.y();
+  vel.y() = 0.0;
+  vel.z() = z.y();
+  Eigen::Vector3d acc;
+  acc.x() = x.z();
+  acc.y() = 0.0;
+  acc.z() = z.z();
+  return {pos, vel, acc};
+}
