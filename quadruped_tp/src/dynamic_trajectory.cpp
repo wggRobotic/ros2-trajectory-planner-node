@@ -352,30 +352,14 @@ void DynamicTrajectory::get_stance(double t_st, Eigen::Vector3d &pos,
 void DynamicTrajectory::get_swing(double t_sw, Eigen::Vector3d &pos,
                                   Eigen::Vector3d &vel, Eigen::Vector3d &acc)
 {
-  Eigen::Vector3d x;
-  Eigen::Vector3d z;
-  double p_x, v_x, a_x;
-  double p_y, v_y, a_y;
   if(t_sw < (T_sw / 2))
     {
-      eval_poly(t_sw, coeffs_x_I, p_x, v_x, a_x);
-      eval_poly(t_sw, coeffs_y_I, p_y, v_y, a_y);
+      eval_poly(t_sw, coeffs_x_I, pos.x(), vel.x(), acc.x());
+      eval_poly(t_sw, coeffs_y_I, pos.z(), vel.z(), acc.z());
     }
   else
     {
-      eval_poly(t_sw, coeffs_x_II, p_x, v_x, a_x);
-      eval_poly(t_sw, coeffs_y_II, p_y, v_y, a_y);
+      eval_poly(t_sw, coeffs_x_II, pos.x(), vel.x(), acc.x());
+      eval_poly(t_sw, coeffs_y_II, pos.z(), vel.z(), acc.z());
     }
-  // pos
-  pos.x() = p_x;
-  pos.y() = 0.0;
-  pos.z() = p_y;
-  // vel
-  vel.x() = v_x;
-  vel.y() = 0.0;
-  vel.z() = v_y;
-  // acc
-  acc.x() = a_x;
-  acc.y() = 0.0;
-  acc.z() = a_y;
 }
