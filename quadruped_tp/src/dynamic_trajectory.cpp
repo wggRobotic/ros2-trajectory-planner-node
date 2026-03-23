@@ -19,7 +19,7 @@ DynamicTrajectory::DynamicTrajectory(double A, double T_0, double y_0,
   this->v_angle = atan2(v.y(), v.x());
 }
 
-void eval_poly(double t, const std::vector<double> &coeffs, double &pos,
+void DynamicTrajectory::eval_poly(double t, const std::vector<double> &coeffs, double &pos,
                double &vel, double &acc)
 {
   double p = 0.0, v = 0.0, a = 0.0;
