@@ -19,7 +19,8 @@ DynamicTrajectory::DynamicTrajectory(double A, double T_0, double y_0,
   this->v_angle = atan2(v.y(), v.x());
 }
 
-void eval_poly(double t, const std::vector<double> &coeffs, double& pos,double& vel,double& acc)
+void eval_poly(double t, const std::vector<double> &coeffs, double &pos,
+               double &vel, double &acc)
 {
   double p = 0.0, v = 0.0, a = 0.0;
   double order = coeffs.size() - 1;
@@ -308,7 +309,8 @@ std::vector<double> DynamicTrajectory::calculate_coeffs_y_II()
   return coeffs;
 }
 
-void DynamicTrajectory::get_state(double t,Eigen::Vector3d& pos,Eigen::Vector3d& vel,Eigen::Vector3d& acc)
+void DynamicTrajectory::get_state(double t, Eigen::Vector3d &pos,
+                                  Eigen::Vector3d &vel, Eigen::Vector3d &acc)
 {
   // Normalize time to a single gait cycle [0.0, 1.0]
   t = std::fmod(t, 1.0);
@@ -319,16 +321,16 @@ void DynamicTrajectory::get_state(double t,Eigen::Vector3d& pos,Eigen::Vector3d&
     std::cos(v_angle), 0, 0, 0, 1;
 
   // Select the appropriate gait phase based on the duty cycle
-  (t <= T_st) ? get_stance(t,pos,vel,acc) : get_swing(t,pos,vel,acc);
+  (t <= T_st) ? get_stance(t, pos, vel, acc) : get_swing(t, pos, vel, acc);
 
   // Transform local trajectory state into the global movement direction
   pos = m * pos;
   vel = m * vel;
   acc = m * acc;
- 
 }
 
-void DynamicTrajectory::get_stance(double t_st,Eigen::Vector3d& pos,Eigen::Vector3d& vel,Eigen::Vector3d& acc)
+void DynamicTrajectory::get_stance(double t_st, Eigen::Vector3d &pos,
+                                   Eigen::Vector3d &vel, Eigen::Vector3d &acc)
 {
   // pos
   pos.x() = v * t_st - step_length / 2;
@@ -347,21 +349,22 @@ void DynamicTrajectory::get_stance(double t_st,Eigen::Vector3d& pos,Eigen::Vecto
             * std::pow(M_PI * v / step_length, 2);
 }
 
-void DynamicTrajectory::get_swing(double t_sw,Eigen::Vector3d& pos,Eigen::Vector3d& vel,Eigen::Vector3d& acc)
+void DynamicTrajectory::get_swing(double t_sw, Eigen::Vector3d &pos,
+                                  Eigen::Vector3d &vel, Eigen::Vector3d &acc)
 {
   Eigen::Vector3d x;
   Eigen::Vector3d z;
-  double p_x,v_x,a_x;
-  double p_y,v_y,a_y;
+  double p_x, v_x, a_x;
+  double p_y, v_y, a_y;
   if(t_sw < (T_sw / 2))
     {
-      eval_poly(t_sw, coeffs_x_I,p_x,v_x,a_x);
-      eval_poly(t_sw, coeffs_y_I,p_y,v_y,a_y);
+      eval_poly(t_sw, coeffs_x_I, p_x, v_x, a_x);
+      eval_poly(t_sw, coeffs_y_I, p_y, v_y, a_y);
     }
   else
     {
-            eval_poly(t_sw, coeffs_x_II,p_x,v_x,a_x);
-      eval_poly(t_sw, coeffs_y_II,p_y,v_y,a_y);
+      eval_poly(t_sw, coeffs_x_II, p_x, v_x, a_x);
+      eval_poly(t_sw, coeffs_y_II, p_y, v_y, a_y);
     }
   // pos
   pos.x() = p_x;
@@ -371,7 +374,7 @@ void DynamicTrajectory::get_swing(double t_sw,Eigen::Vector3d& pos,Eigen::Vector
   vel.x() = v_x;
   vel.y() = 0.0;
   vel.z() = v_y;
-  // acc 
+  // acc
   acc.x() = a_x;
   acc.y() = 0.0;
   acc.z() = a_y;
