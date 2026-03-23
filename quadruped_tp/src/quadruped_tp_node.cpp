@@ -163,7 +163,9 @@ void QuadrupedTPNode::gaitScheduleCallback(
       Eigen::Vector3d position;
       Eigen::Vector3d velocity;
       Eigen::Vector3d acceleration;
+
       trajectory_->getState(leg_id, u, position, velocity, acceleration);
+      
       geometry_msgs::msg::Pose pose;
       pose.position.x = position(0);
       pose.position.y = position(1);
