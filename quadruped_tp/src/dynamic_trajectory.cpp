@@ -4,7 +4,7 @@
 #include <vector>
 
 DynamicTrajectory::DynamicTrajectory(double A, double T_0, double y_0,
-                                     double y_1, double j, double v)
+                                     double y_1, double j, Eigen::Vector3d v)
 {
   this->T_st = 0.5;
   this->T_sw = 0.5;
@@ -14,8 +14,9 @@ DynamicTrajectory::DynamicTrajectory(double A, double T_0, double y_0,
   this->y_0 = y_0;
   this->y_1 = y_1;
   this->j = j;
-  this->v = v;
-  this->step_length = v * T_st;
+  this->v = v.norm();
+  this->step_length = v.norm() * T_st;
+  this->v_angle = atan2(v.y(), v.x());
 }
 
 Eigen::Vector3d eval_poly(double t, const std::vector<double> &coeffs)
@@ -307,15 +308,25 @@ std::vector<double> DynamicTrajectory::calculate_coeffs_y_II()
 
 std::vector<Eigen::Vector3d> DynamicTrajectory::get_state(double t)
 {
+  // Normalize time to a single gait cycle [0.0, 1.0]
   t = std::fmod(t, 1.0);
-  if(t < 0.5)
+
+  // Create a 2D rotation matrix to align the trajectory with the velocity vector
+  Eigen::Matrix3d m;
+  m << std::cos(v_angle), -std::sin(v_angle), 0, std::sin(v_angle),
+    std::cos(v_angle), 0, 0, 0, 1;
+
+  // Select the appropriate gait phase based on the duty cycle
+  std::vector<Eigen::Vector3d> state
+    = (t <= T_st) ? get_stance(t) : get_swing(t);
+
+  // Transform local trajectory state into the global movement direction
+  for(auto &s : state)
     {
-      return get_stance(t);
+      s = m * s;
     }
-  else
-    {
-      return get_swing(t - T_st);
-    }
+
+  return state;
 }
 
 std::vector<Eigen::Vector3d> DynamicTrajectory::get_stance(double t_st)

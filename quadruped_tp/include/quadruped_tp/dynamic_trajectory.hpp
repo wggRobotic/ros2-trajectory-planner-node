@@ -1,7 +1,6 @@
 #pragma once
 #include <Eigen/Dense>
 #include <Eigen/src/Core/Matrix.h>
-#include <array>
 #include <geometry_msgs/msg/pose.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <quadruped_tp/trajectory.hpp>
@@ -10,7 +9,7 @@
 class DynamicTrajectory
 {
 public:
-  DynamicTrajectory(double A,double T_0, double y_0, double y_1,double j,double v);
+  DynamicTrajectory(double A,double T_0, double y_0, double y_1,double j,Eigen::Vector3d v);
   std::vector<Eigen::Vector3d> get_state(double t);
 private:
   double T_sw;
@@ -23,6 +22,7 @@ private:
   double T_1;
   double j;
   double v;
+  double v_angle;
   std::vector<double> coeffs_x_I;
   std::vector<double> coeffs_y_I;
   std::vector<double> coeffs_x_II;
