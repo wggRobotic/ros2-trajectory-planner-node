@@ -20,6 +20,7 @@
 #include <quadruped_tp/planner.hpp>
 #include <quadruped_tp/cubic_trajectory.hpp>
 #include <quadruped_tp/quintic_trajectory.hpp>
+#include <quadruped_tp/dynamic_trajectory.hpp>
 
 class QuadrupedTPNode : public rclcpp::Node
 {
@@ -38,6 +39,7 @@ private:
 
   std::unique_ptr<Planner> planner_;
   std::unique_ptr<Trajectory> trajectory_;
+  std::vector<DynamicTrajectory> d_trajectory_;
   bool locomotion_activated;
   rclcpp::TimerBase::SharedPtr timer;
   rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr

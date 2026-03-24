@@ -1,3 +1,6 @@
+#include "quadruped_tp/dynamic_trajectory.hpp"
+#include <Eigen/src/Core/Matrix.h>
+#include <cstddef>
 #include <quadruped_tp/quadruped_tp_node.hpp>
 #include <vector>
 
@@ -52,8 +55,9 @@ QuadrupedTPNode::QuadrupedTPNode() : Node("quadruped_tp_node")
       "/multi_dof_foot_contacts/mpc", 10);
 
   activate_locomotion_srv = this->create_service<std_srvs::srv::SetBool>(
-    "/activate_locomotion", std::bind(&QuadrupedTPNode::activateLocomotionCallback, this,
-                               std::placeholders::_1, std::placeholders::_2));
+    "/activate_locomotion",
+    std::bind(&QuadrupedTPNode::activateLocomotionCallback, this,
+              std::placeholders::_1, std::placeholders::_2));
 
   locomotion_activated = true;
 
@@ -82,6 +86,10 @@ void QuadrupedTPNode::activateLocomotionCallback(
 void QuadrupedTPNode::cmdVelCallback(
   const geometry_msgs::msg::Twist::SharedPtr msg)
 {
+  geometry_msgs::msg::PoseArray base_pose
+        = planner_->generateBasePosition();
+      base_pose.header.stamp = this->now();
+  
   if(cmd_vel_msg->linear.x == msg->linear.x
      && cmd_vel_msg->linear.y == msg->linear.y
      && cmd_vel_msg->angular.z == msg->angular.z)
@@ -102,32 +110,42 @@ void QuadrupedTPNode::cmdVelCallback(
                                          stand_height_);
         }
 
-      // Generate base positions and foot direction vectors using Calculator
-      geometry_msgs::msg::PoseArray base_pose
-        = planner_->generateBasePosition();
-      base_pose.header.stamp = this->now();
+      // Generate base positions and foot direction vectors using Planner
+      
 
       std::array<Eigen::Vector2d, 4> foot_direction_vectors
         = planner_->calculateFootDirectionVectors(msg);
+      
+
+      d_trajectory_.clear();
+      for(size_t leg_ix = 0; leg_ix < 4; leg_ix++)
+        {
+          d_trajectory_.push_back(
+            DynamicTrajectory(0.001, 0.1, 0.0, step_height_, 150.0,
+                              foot_direction_vectors[leg_ix]));
+
+          d_trajectory_[leg_ix].calculate_coeffs();
+        }
 
       // Planner returns 5 control points per leg: back -> mid_air -> front ->
       // mid_floor -> back u = 0.0-0.5: Swing phase (in air) u = 0.5-1.0:
       // Stance phase (ground contact)
-      std::array<std::vector<Eigen::Vector3d>, 4> control_points;
-      std::array<std::vector<Eigen::Vector3d>, 4> control_velocities;
+      // std::array<std::vector<Eigen::Vector3d>, 4> control_points;
+      // std::array<std::vector<Eigen::Vector3d>, 4> control_velocities;
 
-      try
-        {
-          planner_->calculateFootPath(foot_direction_vectors, base_pose,
-                                           control_points, control_velocities);
-        }
-      catch(const std::exception &e)
-        {
-          RCLCPP_ERROR(this->get_logger(), "Planner error: %s", e.what());
-          return;
-        }
+      // try
+      //   {
+      //     planner_->calculateFootPath(foot_direction_vectors, base_pose,
+      //                                      control_points,
+      //                                      control_velocities);
+      //   }
+      // catch(const std::exception &e)
+      //   {
+      //     RCLCPP_ERROR(this->get_logger(), "Planner error: %s", e.what());
+      //     return;
+      //   }
 
-      trajectory_->generateSplines(control_points, control_velocities);
+      // trajectory_->generateSplines(control_points, control_velocities);
 
       cmd_vel_msg = msg;
     }
@@ -148,10 +166,16 @@ void QuadrupedTPNode::gaitScheduleCallback(
   foot_targets.header.stamp = this->now();
 
   // Evaluate trajectory using trajectory object
-  if(!trajectory_->hasSplinesGenerated())
+  // if(!trajectory_->hasSplinesGenerated())
+  //   {
+  //     return;
+  //   }
+  if(d_trajectory_.empty())
     {
       return;
     }
+  geometry_msgs::msg::PoseArray base_pose = planner_->generateBasePosition();
+  base_pose.header.stamp = this->now();
 
   for(size_t leg_id = 0; leg_id < 4; ++leg_id)
     {
@@ -164,18 +188,20 @@ void QuadrupedTPNode::gaitScheduleCallback(
       Eigen::Vector3d velocity;
       Eigen::Vector3d acceleration;
 
-      trajectory_->getState(leg_id, u, position, velocity, acceleration);
-      
+      d_trajectory_[leg_id].get_state(u, position, velocity, acceleration);
+
+      // trajectory_->getState(leg_id, u, position, velocity, acceleration);
+      // base_pose.poses.at(leg_id).position.x
       geometry_msgs::msg::Pose pose;
-      pose.position.x = position(0);
-      pose.position.y = position(1);
-      pose.position.z = position(2);
+      pose.position.x = base_pose.poses.at(leg_id).position.x + position(0);
+      pose.position.y = base_pose.poses.at(leg_id).position.y + position(1);
+      pose.position.z = base_pose.poses.at(leg_id).position.z + position(2);
       foot_targets.poses.push_back(pose);
 
       geometry_msgs::msg::Transform tf;
-      tf.translation.x = position(0);
-      tf.translation.y = position(1);
-      tf.translation.z = position(2);
+      tf.translation.x = base_pose.poses.at(leg_id).position.x + position(0);
+      tf.translation.y = base_pose.poses.at(leg_id).position.y + position(1);
+      tf.translation.z = base_pose.poses.at(leg_id).position.z + position(2);
 
       geometry_msgs::msg::Twist tw_vel;
       tw_vel.linear.x = velocity(0);

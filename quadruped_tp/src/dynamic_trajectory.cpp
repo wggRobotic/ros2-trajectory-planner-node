@@ -4,7 +4,7 @@
 #include <vector>
 
 DynamicTrajectory::DynamicTrajectory(double A, double T_0, double y_0,
-                                     double y_1, double j, Eigen::Vector3d v)
+                                     double y_1, double j, Eigen::Vector2d v)
 {
   this->T_st = 0.5;
   this->T_sw = 0.5;
@@ -14,8 +14,8 @@ DynamicTrajectory::DynamicTrajectory(double A, double T_0, double y_0,
   this->y_0 = y_0;
   this->y_1 = y_1;
   this->j = j;
-  this->v = v.norm();
-  this->step_length = v.norm() * T_st;
+  this->v = -v.norm();
+  this->step_length = this->v * T_st;
   this->v_angle = atan2(v.y(), v.x());
 }
 
@@ -33,7 +33,7 @@ void DynamicTrajectory::eval_poly(double t, const std::vector<double> &coeffs, d
         }
       if(i >= 2)
         {
-          v += (i - 1) * coeffs[i] * std::pow(t, i - 2);
+          a += i * (i - 1) * coeffs[i] * std::pow(t, i - 2);
         }
     }
   pos = p;
@@ -41,7 +41,7 @@ void DynamicTrajectory::eval_poly(double t, const std::vector<double> &coeffs, d
   acc = a;
 }
 
-std::vector<double> DynamicTrajectory::calculate_coeffs_x_I()
+void DynamicTrajectory::calculate_coeffs_x_I()
 {
   std::vector<double> coeffs(7);
   coeffs[0] = v * T_st - step_length / 2;
@@ -76,10 +76,10 @@ std::vector<double> DynamicTrajectory::calculate_coeffs_x_I()
        - 1280 * std::pow(T_0, 3) * T_sw * step_length / 2
        - 8 * std::pow(T_sw, 5) * v)
       / d2;
-  return coeffs;
+  this->coeffs_x_I=coeffs;
 }
 
-std::vector<double> DynamicTrajectory::calculate_coeffs_y_I()
+void DynamicTrajectory::calculate_coeffs_y_I()
 {
   std::vector<double> coeffs(8);
   coeffs[0] = -y_0;
@@ -123,10 +123,10 @@ std::vector<double> DynamicTrajectory::calculate_coeffs_y_I()
                   - 7680.0 * std::pow(step_length, 3) * y_0
                   - 7680.0 * std::pow(step_length, 3) * y_1)
                / (std::pow(step_length, 3) * std::pow(T_sw, 7)));
-  return coeffs;
+  this->coeffs_y_I= coeffs;
 }
 
-std::vector<double> DynamicTrajectory::calculate_coeffs_x_II()
+void DynamicTrajectory::calculate_coeffs_x_II()
 {
   std::vector<double> coeffs(7);
   coeffs[0]
@@ -235,10 +235,10 @@ std::vector<double> DynamicTrajectory::calculate_coeffs_x_II()
                  + 310 * std::pow(T_1, 3) * std::pow(T_sw, 7)
                  - 240 * std::pow(T_1, 2) * std::pow(T_sw, 8)
                  + 90 * T_1 * std::pow(T_sw, 9) - 13 * std::pow(T_sw, 10));
-  return coeffs;
+  this->coeffs_x_II = coeffs;
 }
 
-std::vector<double> DynamicTrajectory::calculate_coeffs_y_II()
+void DynamicTrajectory::calculate_coeffs_y_II()
 {
   std::vector<double> coeffs(8);
   coeffs[0]
@@ -306,12 +306,15 @@ std::vector<double> DynamicTrajectory::calculate_coeffs_y_II()
        + 7680 * std::pow(step_length, 3) * y_1)
       / (3 * std::pow(step_length, 3) * std::pow(T_sw, 7));
 
-  return coeffs;
+  this->coeffs_y_II = coeffs;
 }
 
 void DynamicTrajectory::get_state(double t, Eigen::Vector3d &pos,
                                   Eigen::Vector3d &vel, Eigen::Vector3d &acc)
 {
+  if(coeffs_x_I.empty() || coeffs_x_II.empty() ||coeffs_y_I.empty()||coeffs_y_II.empty()){
+    return;
+  }
   // Normalize time to a single gait cycle [0.0, 1.0]
   t = std::fmod(t, 1.0);
 
@@ -327,6 +330,7 @@ void DynamicTrajectory::get_state(double t, Eigen::Vector3d &pos,
   pos = m * pos;
   vel = m * vel;
   acc = m * acc;
+  
 }
 
 void DynamicTrajectory::get_stance(double t_st, Eigen::Vector3d &pos,
@@ -352,14 +356,26 @@ void DynamicTrajectory::get_stance(double t_st, Eigen::Vector3d &pos,
 void DynamicTrajectory::get_swing(double t_sw, Eigen::Vector3d &pos,
                                   Eigen::Vector3d &vel, Eigen::Vector3d &acc)
 {
-  if(t_sw < (T_sw / 2))
-    {
-      eval_poly(t_sw, coeffs_x_I, pos.x(), vel.x(), acc.x());
-      eval_poly(t_sw, coeffs_y_I, pos.z(), vel.z(), acc.z());
-    }
+  double t_swing = t_sw - T_st;  // Zeit INNERHALB der Swing-Phase
+  
+  if(t_swing < (T_sw / 2))
+  {
+    eval_poly(t_swing, coeffs_x_I, pos.x(), vel.x(), acc.x());
+    eval_poly(t_swing, coeffs_y_I, pos.z(), vel.z(), acc.z());
+  }
   else
-    {
-      eval_poly(t_sw, coeffs_x_II, pos.x(), vel.x(), acc.x());
-      eval_poly(t_sw, coeffs_y_II, pos.z(), vel.z(), acc.z());
-    }
+  {
+    eval_poly(t_swing, coeffs_x_II, pos.x(), vel.x(), acc.x());
+    eval_poly(t_swing, coeffs_y_II, pos.z(), vel.z(), acc.z());
+  }
+  pos.y() = 0.0;
+  vel.y() = 0.0;
+  acc.y() = 0.0;
+}
+
+void DynamicTrajectory::calculate_coeffs(){
+  DynamicTrajectory::calculate_coeffs_x_I();
+  DynamicTrajectory::calculate_coeffs_x_II();
+  DynamicTrajectory::calculate_coeffs_y_I();
+  DynamicTrajectory::calculate_coeffs_y_II();
 }
