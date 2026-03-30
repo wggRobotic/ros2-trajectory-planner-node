@@ -18,6 +18,9 @@ public:
 
   std::array<Eigen::Vector2d, 4> calculateFootDirectionVectors(
     const geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg) const;
+  
+  std::array<Eigen::Vector2d, 4> resizeFootVelocityVectors(
+    const std::array<Eigen::Vector2d, 4> &foot_direction_vectors) const;
 
   // Generate 5 control points per leg for closed gait cycle
   // Points: back, mid_air, front, mid_floor, back

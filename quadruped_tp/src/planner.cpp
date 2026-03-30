@@ -1,3 +1,4 @@
+#include <cstddef>
 #include <quadruped_tp/planner.hpp>
 
 Planner::Planner(double robot_length, double robot_width,
@@ -97,6 +98,76 @@ std::array<Eigen::Vector2d, 4> Planner::calculateFootDirectionVectors(
   return foot_direction_vectors;
 }
 
+std::array<Eigen::Vector2d, 4> Planner::resizeFootVelocityVectors(
+  const std::array<Eigen::Vector2d, 4> &foot_direction_vectors) const
+{
+  double MAX_VELOCITY = this->max_step_length_ / gait_duration_time_;
+  double max_velocity = foot_direction_vectors[0].norm();
+  int max_vel_id = 0;
+  bool all_equal = true;
+  const double epsilon = 1e-6;
+  // find vector of max velocity
+  for(size_t i = 0; i < foot_direction_vectors.size(); i++)
+    {
+      double vel = foot_direction_vectors[i].norm();
+      if(std::abs(vel - max_velocity) - epsilon)
+        {
+          all_equal = false;
+        }
+      if(vel > max_velocity)
+        {
+          max_velocity = vel;
+          max_vel_id = i;
+        }
+    }
+  // Check if the maximum of the velocities is bigger than the absolute maximum
+  double velocity = max_velocity < MAX_VELOCITY ? max_velocity : MAX_VELOCITY;
+
+  // Resize foot velocity vectors
+  std::array<Eigen::Vector2d, 4> resized_foot_velocity_vectors;
+
+  if(all_equal)
+    {
+      for(size_t i = 0; i < foot_direction_vectors.size(); i++)
+        {
+          if(foot_direction_vectors[i].norm() > epsilon)
+            {
+              resized_foot_velocity_vectors[i]
+                = foot_direction_vectors[i].normalized() * velocity;
+            }
+          else
+            {
+              resized_foot_velocity_vectors[i] = Eigen::Vector2d::Zero();
+            }
+        }
+    }
+  else
+    {
+      std::array<double, 4> scaling_factors;
+      double denom = foot_direction_vectors[max_vel_id].norm();
+
+      for(size_t i = 0; i < foot_direction_vectors.size(); i++)
+        {
+          scaling_factors[i]
+            = (denom == 0.0) ? 0.0 : foot_direction_vectors[i].norm() / denom;
+        }
+      for(size_t i = 0; i < foot_direction_vectors.size(); i++)
+        {
+          if(foot_direction_vectors[i].norm() > epsilon)
+            {
+              resized_foot_velocity_vectors[i]
+                = foot_direction_vectors[i].normalized()
+                  * (velocity * scaling_factors[i]);
+            }
+          else
+            {
+              resized_foot_velocity_vectors[i] = Eigen::Vector2d::Zero();
+            }
+        }
+    }
+  return resized_foot_velocity_vectors;
+};
+
 std::array<Eigen::Vector2d, 4> Planner::resizeFootDirectionVectors(
   const std::array<Eigen::Vector2d, 4> &foot_direction_vectors) const
 {
@@ -186,14 +257,14 @@ std::array<std::vector<Eigen::Vector3d>, 4> Planner::calculateFootPos(
 
       // 0
       Eigen::Vector3d p_back_floor
-        = base_pos + Eigen::Vector3d(-movement(0)*0.6, -movement(1)*0.6, 0.0);
+        = base_pos
+          + Eigen::Vector3d(-movement(0) * 0.6, -movement(1) * 0.6, 0.0);
       leg_points.push_back(p_back_floor);
 
       // 1
       Eigen::Vector3d p_back_air
         = base_pos
-          + Eigen::Vector3d(-movement(0) , -movement(1),
-                            step_height_ * 0.33);
+          + Eigen::Vector3d(-movement(0), -movement(1), step_height_ * 0.33);
       leg_points.push_back(p_back_air);
 
       // 2
@@ -204,18 +275,19 @@ std::array<std::vector<Eigen::Vector3d>, 4> Planner::calculateFootPos(
       // 3
       Eigen::Vector3d p_front_air
         = base_pos
-          + Eigen::Vector3d(movement(0) , movement(1) ,
-                            step_height_ * 0.33);
+          + Eigen::Vector3d(movement(0), movement(1), step_height_ * 0.33);
       leg_points.push_back(p_front_air);
 
       // 4
       Eigen::Vector3d p_front_floor
-        = base_pos + Eigen::Vector3d(movement(0)*0.6, movement(1)*0.6, 0.0);
+        = base_pos
+          + Eigen::Vector3d(movement(0) * 0.6, movement(1) * 0.6, 0.0);
       leg_points.push_back(p_front_floor);
 
       // 5
       Eigen::Vector3d p_front_mid_floor
-        = base_pos + Eigen::Vector3d(movement(0) *0.3, movement(1) *0.3, 0.0);
+        = base_pos
+          + Eigen::Vector3d(movement(0) * 0.3, movement(1) * 0.3, 0.0);
       leg_points.push_back(p_front_mid_floor);
 
       // 6
@@ -224,7 +296,8 @@ std::array<std::vector<Eigen::Vector3d>, 4> Planner::calculateFootPos(
 
       // 7
       Eigen::Vector3d p_back_mid_floor
-        = base_pos + Eigen::Vector3d(-movement(0) *0.3, -movement(1) *0.3, 0.0);
+        = base_pos
+          + Eigen::Vector3d(-movement(0) * 0.3, -movement(1) * 0.3, 0.0);
       leg_points.push_back(p_back_mid_floor);
 
       // 8
@@ -257,51 +330,53 @@ std::array<std::vector<Eigen::Vector3d>, 4> Planner::calculateFootVel(
       const auto &p_back_mid_floor = points[7];
 
       Eigen::Vector3d horizontal_direction_floor
-        = p_back_floor -p_front_floor;
+        = p_back_floor - p_front_floor;
       horizontal_direction_floor(2) = 0.0; // zero out z-component
 
       Eigen::Vector3d horizontal_direction_air = p_front_air - p_back_air;
       horizontal_direction_air(2) = 0.0; // zero out z-component
 
-      Eigen::Vector3d vertical_direction_back
-        = p_mid_air -p_back_floor;
+      Eigen::Vector3d vertical_direction_back = p_mid_air - p_back_floor;
       vertical_direction_back(0) = 0.0; // zero out x-component
       vertical_direction_back(1) = 0.0; // zero out y-component
 
       Eigen::Vector3d vertical_direction_front = p_front_floor - p_mid_air;
       vertical_direction_front(0) = 0.0; // zero out x-component
       vertical_direction_front(1) = 0.0; // zero out y-component
-     
-      Eigen::Vector3d v_back_floor = (p_back_air-p_back_mid_floor)/(4.0*T);
-      v_back_floor(2)=0.0;
+
+      Eigen::Vector3d v_back_floor
+        = (p_back_air - p_back_mid_floor) / (4.0 * T);
+      v_back_floor(2) = 0.0;
       leg_velocities.push_back(v_back_floor);
-      
-      Eigen::Vector3d v_back_air = vertical_direction_back/(2.0 * T);
+
+      Eigen::Vector3d v_back_air = vertical_direction_back / (2.0 * T);
       leg_velocities.push_back(v_back_air);
- 
-      Eigen::Vector3d v_mid_air = horizontal_direction_air/(2.0 * T);
+
+      Eigen::Vector3d v_mid_air = horizontal_direction_air / (2.0 * T);
       leg_velocities.push_back(v_mid_air);
 
-      Eigen::Vector3d v_front_air = vertical_direction_front/(2.0 * T);
+      Eigen::Vector3d v_front_air = vertical_direction_front / (2.0 * T);
       leg_velocities.push_back(v_front_air);
 
-      Eigen::Vector3d v_front_floor = (p_front_mid_floor-p_front_air)/(4.0*T);
-      v_front_floor(2)=0.0;
+      Eigen::Vector3d v_front_floor
+        = (p_front_mid_floor - p_front_air) / (4.0 * T);
+      v_front_floor(2) = 0.0;
       leg_velocities.push_back(v_front_floor);
 
-      Eigen::Vector3d v_front_mid_floor = horizontal_direction_floor/(4.0*T);
+      Eigen::Vector3d v_front_mid_floor
+        = horizontal_direction_floor / (4.0 * T);
       leg_velocities.push_back(v_front_mid_floor);
 
-      Eigen::Vector3d v_mid_floor = horizontal_direction_floor/(4.0*T);
+      Eigen::Vector3d v_mid_floor = horizontal_direction_floor / (4.0 * T);
       leg_velocities.push_back(v_mid_floor);
 
-      Eigen::Vector3d v_back_mid_floor = horizontal_direction_floor/(4.0*T);
+      Eigen::Vector3d v_back_mid_floor
+        = horizontal_direction_floor / (4.0 * T);
       leg_velocities.push_back(v_back_mid_floor);
 
       // loop
-      leg_velocities.push_back(v_back_floor );
+      leg_velocities.push_back(v_back_floor);
 
-      
       control_velocities[leg_id] = leg_velocities;
     }
   return control_velocities;

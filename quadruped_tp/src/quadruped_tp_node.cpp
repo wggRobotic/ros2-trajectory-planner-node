@@ -130,6 +130,9 @@ void QuadrupedTPNode::cmdVelCallback(
       std::array<Eigen::Vector2d, 4> foot_direction_vectors
         = planner_->calculateFootDirectionVectors(msg);
 
+      foot_direction_vectors = planner_->resizeFootVelocityVectors(foot_direction_vectors);
+      
+
       d_trajectory_.clear();
       for(size_t leg_ix = 0; leg_ix < 4; leg_ix++)
         {
