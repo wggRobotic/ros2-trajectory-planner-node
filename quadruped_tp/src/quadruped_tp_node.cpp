@@ -174,8 +174,8 @@ void QuadrupedTPNode::gaitScheduleCallback(
     {
       return;
     }
-  geometry_msgs::msg::PoseArray foot_targets;
-  trajectory_msgs::msg::MultiDOFJointTrajectory multi_dof_foot_targets;
+    geometry_msgs::msg::PoseArray foot_targets;
+    trajectory_msgs::msg::MultiDOFJointTrajectory multi_dof_foot_targets;
   trajectory_msgs::msg::MultiDOFJointTrajectoryPoint p;
   multi_dof_foot_targets.header.stamp = this->now();
   multi_dof_foot_targets.joint_names = {"FL", "FR", "BL", "BR"};
@@ -186,10 +186,12 @@ void QuadrupedTPNode::gaitScheduleCallback(
   //   {
   //     return;
   //   }
-  if(d_trajectory_.empty())
-    {
-      return;
-    }
+  // if(d_trajectory_.empty())
+  // {
+  //   std::cout << "no trajectory \n";
+  //   return;
+  // }
+  std::cout << "test\n";
   geometry_msgs::msg::PoseArray base_pose = planner_->generateBasePosition();
   base_pose.header.stamp = this->now();
 
@@ -214,6 +216,7 @@ void QuadrupedTPNode::gaitScheduleCallback(
     body_pose_msg->position.y,
     body_pose_msg->position.z);
 
+
   for(size_t leg_id = 0; leg_id < 4; ++leg_id)
     {
       if(leg_id >= msg->data.size())
@@ -221,11 +224,13 @@ void QuadrupedTPNode::gaitScheduleCallback(
 
       double u = static_cast<double>(msg->data[leg_id]);
 
-      Eigen::Vector3d position;
-      Eigen::Vector3d velocity;
-      Eigen::Vector3d acceleration;
+      Eigen::Vector3d position(0,0,0);
+      Eigen::Vector3d velocity(0,0,0);
+      Eigen::Vector3d acceleration(0,0,0);
 
-      d_trajectory_[leg_id].get_state(u, position, velocity, acceleration);
+      if(!d_trajectory_.empty()){
+        d_trajectory_[leg_id].get_state(u, position, velocity, acceleration);
+      }
 
       // trajectory_->getState(leg_id, u, position, velocity, acceleration);
       // base_pose.poses.at(leg_id).position.x
