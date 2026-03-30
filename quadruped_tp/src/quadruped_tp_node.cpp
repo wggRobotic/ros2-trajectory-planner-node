@@ -1,6 +1,9 @@
+#include "geometry_msgs/msg/pose.hpp"
 #include "quadruped_tp/dynamic_trajectory.hpp"
+#include <Eigen/Geometry>
 #include <Eigen/src/Core/Matrix.h>
 #include <cstddef>
+#include <memory>
 #include <quadruped_tp/quadruped_tp_node.hpp>
 #include <vector>
 
@@ -39,6 +42,13 @@ QuadrupedTPNode::QuadrupedTPNode() : Node("quadruped_tp_node")
     "/cmd_vel", 10,
     std::bind(&QuadrupedTPNode::cmdVelCallback, this, std::placeholders::_1));
   cmd_vel_msg = std::make_shared<geometry_msgs::msg::Twist>();
+
+  body_pose_sub = this->create_subscription<geometry_msgs::msg::Pose>(
+    "/body_pose", 10,
+    std::bind(&QuadrupedTPNode::bodyPoseCallback, this,
+              std::placeholders::_1));
+  body_pose_msg = std::make_shared<geometry_msgs::msg::Pose>();
+  body_pose_msg->orientation.w = 1.0;
 
   gait_schedule_sub
     = this->create_subscription<std_msgs::msg::Float32MultiArray>(
@@ -83,13 +93,18 @@ void QuadrupedTPNode::activateLocomotionCallback(
   response->message = true;
 }
 
+void QuadrupedTPNode::bodyPoseCallback(
+  const geometry_msgs::msg::Pose::SharedPtr msg)
+{
+  this->body_pose_msg = msg;
+}
+
 void QuadrupedTPNode::cmdVelCallback(
   const geometry_msgs::msg::Twist::SharedPtr msg)
 {
-  geometry_msgs::msg::PoseArray base_pose
-        = planner_->generateBasePosition();
-      base_pose.header.stamp = this->now();
-  
+  geometry_msgs::msg::PoseArray base_pose = planner_->generateBasePosition();
+  base_pose.header.stamp = this->now();
+
   if(cmd_vel_msg->linear.x == msg->linear.x
      && cmd_vel_msg->linear.y == msg->linear.y
      && cmd_vel_msg->angular.z == msg->angular.z)
@@ -111,11 +126,9 @@ void QuadrupedTPNode::cmdVelCallback(
         }
 
       // Generate base positions and foot direction vectors using Planner
-      
 
       std::array<Eigen::Vector2d, 4> foot_direction_vectors
         = planner_->calculateFootDirectionVectors(msg);
-      
 
       d_trajectory_.clear();
       for(size_t leg_ix = 0; leg_ix < 4; leg_ix++)
@@ -177,6 +190,27 @@ void QuadrupedTPNode::gaitScheduleCallback(
   geometry_msgs::msg::PoseArray base_pose = planner_->generateBasePosition();
   base_pose.header.stamp = this->now();
 
+  Eigen::Quaterniond body_quat(
+    body_pose_msg->orientation.w,
+    body_pose_msg->orientation.x,
+    body_pose_msg->orientation.y,
+    body_pose_msg->orientation.z);
+
+  if(body_quat.norm() == 0.0)
+    {
+      body_quat = Eigen::Quaterniond::Identity();
+    }
+  else
+    {
+      body_quat.normalize();
+    }
+
+  const Eigen::Matrix3d body_rotation = body_quat.toRotationMatrix();
+  const Eigen::Vector3d body_translation(
+    body_pose_msg->position.x,
+    body_pose_msg->position.y,
+    body_pose_msg->position.z);
+
   for(size_t leg_id = 0; leg_id < 4; ++leg_id)
     {
       if(leg_id >= msg->data.size())
@@ -192,16 +226,24 @@ void QuadrupedTPNode::gaitScheduleCallback(
 
       // trajectory_->getState(leg_id, u, position, velocity, acceleration);
       // base_pose.poses.at(leg_id).position.x
+      const Eigen::Vector3d foot_position_body(
+        base_pose.poses.at(leg_id).position.x + position(0),
+        base_pose.poses.at(leg_id).position.y + position(1),
+        base_pose.poses.at(leg_id).position.z + position(2));
+
+      const Eigen::Vector3d foot_position_world
+        = body_rotation * foot_position_body + body_translation;
+
       geometry_msgs::msg::Pose pose;
-      pose.position.x = base_pose.poses.at(leg_id).position.x + position(0);
-      pose.position.y = base_pose.poses.at(leg_id).position.y + position(1);
-      pose.position.z = base_pose.poses.at(leg_id).position.z + position(2);
+      pose.position.x = foot_position_world.x();
+      pose.position.y = foot_position_world.y();
+      pose.position.z = foot_position_world.z();
       foot_targets.poses.push_back(pose);
 
       geometry_msgs::msg::Transform tf;
-      tf.translation.x = base_pose.poses.at(leg_id).position.x + position(0);
-      tf.translation.y = base_pose.poses.at(leg_id).position.y + position(1);
-      tf.translation.z = base_pose.poses.at(leg_id).position.z + position(2);
+      tf.translation.x = foot_position_world.x();
+      tf.translation.y = foot_position_world.y();
+      tf.translation.z = foot_position_world.z();
 
       geometry_msgs::msg::Twist tw_vel;
       tw_vel.linear.x = velocity(0);
@@ -217,8 +259,8 @@ void QuadrupedTPNode::gaitScheduleCallback(
       p.velocities.push_back(tw_vel);
       p.accelerations.push_back(tw_acc);
     }
-
   multi_dof_foot_targets.points.push_back(p);
+
   foot_targets_pub->publish(foot_targets);
   foot_targets.poses.clear();
 

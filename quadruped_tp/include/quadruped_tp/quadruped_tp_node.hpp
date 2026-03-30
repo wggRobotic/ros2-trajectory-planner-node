@@ -47,6 +47,8 @@ private:
   std_msgs::msg::Float32MultiArray::SharedPtr gait_schedule_msg;
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_sub;
   geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg;
+  rclcpp::Subscription<geometry_msgs::msg::Pose>::SharedPtr body_pose_sub;
+  geometry_msgs::msg::Pose::SharedPtr body_pose_msg;
   rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr foot_targets_pub;
   rclcpp::Publisher<trajectory_msgs::msg::MultiDOFJointTrajectory>::SharedPtr
     multi_dof_foot_targets_pub;
@@ -58,6 +60,7 @@ private:
     const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
     std::shared_ptr<std_srvs::srv::SetBool::Response> response);
   void cmdVelCallback(const geometry_msgs::msg::Twist::SharedPtr msg);
+  void bodyPoseCallback(const geometry_msgs::msg::Pose::SharedPtr msg);
   void
   gaitScheduleCallback(const std_msgs::msg::Float32MultiArray::SharedPtr msg);
   void timerCallback() {}
