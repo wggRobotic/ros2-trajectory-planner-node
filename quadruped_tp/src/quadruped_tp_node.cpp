@@ -114,6 +114,10 @@ void QuadrupedTPNode::cmdVelCallback(
     }
   else
     {
+      if(msg->linear.x == 0.0 && msg->linear.y == 0.0 && msg->angular.z == 0.0){
+        // callculation of a Trajectory without veloicity causes NAN
+        return;
+      }
       // Fetch any updated step parameters
       step_height_ = this->get_parameter("step_height").as_double();
       max_step_length_ = this->get_parameter("max_step_length").as_double();
@@ -191,7 +195,7 @@ void QuadrupedTPNode::gaitScheduleCallback(
   //   std::cout << "no trajectory \n";
   //   return;
   // }
-  std::cout << "test\n";
+  
   geometry_msgs::msg::PoseArray base_pose = planner_->generateBasePosition();
   base_pose.header.stamp = this->now();
 
@@ -241,11 +245,13 @@ void QuadrupedTPNode::gaitScheduleCallback(
 
       const Eigen::Vector3d foot_position_world
         = body_rotation * foot_position_body + body_translation;
-
+      
+      std::cout << foot_position_world <<"\n";
       geometry_msgs::msg::Pose pose;
       pose.position.x = foot_position_world.x();
       pose.position.y = foot_position_world.y();
       pose.position.z = foot_position_world.z();
+      // pose.orientation.w = 1.0;
       foot_targets.poses.push_back(pose);
 
       geometry_msgs::msg::Transform tf;
