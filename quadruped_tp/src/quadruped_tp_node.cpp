@@ -246,7 +246,7 @@ void QuadrupedTPNode::gaitScheduleCallback(
       const Eigen::Vector3d foot_position_world
         = body_rotation * foot_position_body + body_translation;
       
-      std::cout << foot_position_world <<"\n";
+      // std::cout << foot_position_world <<"\n";
       geometry_msgs::msg::Pose pose;
       pose.position.x = foot_position_world.x();
       pose.position.y = foot_position_world.y();
