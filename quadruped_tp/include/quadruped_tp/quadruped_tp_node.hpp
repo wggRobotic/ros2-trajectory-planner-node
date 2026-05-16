@@ -36,11 +36,12 @@ private:
   double robot_width_;
   double robot_length_;
   double limb_length_hip_to_shoulder_;
-
+  
   std::unique_ptr<Planner> planner_;
   std::unique_ptr<Trajectory> trajectory_;
   std::vector<DynamicTrajectory> d_trajectory_;
   bool locomotion_activated;
+  bool com_control_active;
   rclcpp::TimerBase::SharedPtr timer;
   rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr
     gait_schedule_sub;

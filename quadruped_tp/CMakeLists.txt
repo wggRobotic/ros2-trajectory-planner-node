@@ -9,11 +9,12 @@ find_package(std_srvs REQUIRED)
 find_package(trajectory_msgs REQUIRED)
 find_package(quadruped_interfaces REQUIRED)
 find_package(Eigen3 REQUIRED)
+find_package(tf2_eigen REQUIRED)
 
 
 file(GLOB_RECURSE src src/*.cpp)
 add_executable(quadruped_tp_node ${src})
-ament_target_dependencies(quadruped_tp_node rclcpp geometry_msgs std_msgs quadruped_interfaces trajectory_msgs std_srvs)
+ament_target_dependencies(quadruped_tp_node rclcpp geometry_msgs std_msgs quadruped_interfaces trajectory_msgs std_srvs tf2_eigen)
 target_link_libraries(quadruped_tp_node Eigen3::Eigen)
 target_include_directories(quadruped_tp_node PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

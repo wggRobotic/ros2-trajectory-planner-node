@@ -5,13 +5,16 @@
 #include <cstddef>
 #include <memory>
 #include <quadruped_tp/quadruped_tp_node.hpp>
+#include <tf2/convert.hpp>
 #include <vector>
+#include <tf2_eigen/tf2_eigen.hpp>
 
 using namespace std::chrono_literals;
 
 // Implementiere den Konstruktor außerhalb der Klassendeklaration
 QuadrupedTPNode::QuadrupedTPNode() : Node("quadruped_tp_node")
 {
+  this->declare_parameter<bool>("com control",false);
   this->declare_parameter<double>("step_height", 0.035);
   this->declare_parameter<double>("max_step_length", 0.10);
   this->declare_parameter<double>("stand_height", 0.18);
@@ -218,8 +221,11 @@ void QuadrupedTPNode::gaitScheduleCallback(
   const Eigen::Vector3d body_translation(
     body_pose_msg->position.x,
     body_pose_msg->position.y,
-    body_pose_msg->position.z);
-
+    body_pose_msg->position.z
+  );
+  std::vector<Eigen::Vector3d> foot_positions_body;
+  std::vector<Eigen::Vector3d> foot_velocitys;
+  std::vector<Eigen::Vector3d> foot_accelerations;
 
   for(size_t leg_id = 0; leg_id < 4; ++leg_id)
     {
@@ -227,53 +233,50 @@ void QuadrupedTPNode::gaitScheduleCallback(
         continue;
 
       double u = static_cast<double>(msg->data[leg_id]);
-
       Eigen::Vector3d position(0,0,0);
       Eigen::Vector3d velocity(0,0,0);
-      Eigen::Vector3d acceleration(0,0,0);
-
+      Eigen::Vector3d acceleration(0,0,0);    
+  
       if(!d_trajectory_.empty()){
         d_trajectory_[leg_id].get_state(u, position, velocity, acceleration);
       }
 
       // trajectory_->getState(leg_id, u, position, velocity, acceleration);
       // base_pose.poses.at(leg_id).position.x
-      const Eigen::Vector3d foot_position_body(
+      Eigen::Vector3d foot_position_body(
         base_pose.poses.at(leg_id).position.x + position(0),
         base_pose.poses.at(leg_id).position.y + position(1),
-        base_pose.poses.at(leg_id).position.z + position(2));
+        base_pose.poses.at(leg_id).position.z + position(2)
+      );
+      foot_positions_body.push_back(foot_position_body);
+      foot_accelerations.push_back(acceleration);
+      foot_velocitys.push_back(velocity);
+    }
 
-      const Eigen::Vector3d foot_position_world
-        = body_rotation * foot_position_body + body_translation;
-      
-      // std::cout << foot_position_world <<"\n";
+  for (size_t leg_id = 0; leg_id < 4; ++leg_id) {
+    Eigen::Vector3d foot_position_world
+    = body_rotation * foot_positions_body[leg_id] + body_translation;
+    Eigen::Vector3d foot_velocity_world = body_rotation* foot_velocitys[leg_id];
+    Eigen::Vector3d foot_acceleration_world = body_rotation* foot_accelerations[leg_id];
+
       geometry_msgs::msg::Pose pose;
-      pose.position.x = foot_position_world.x();
-      pose.position.y = foot_position_world.y();
-      pose.position.z = foot_position_world.z();
-      // pose.orientation.w = 1.0;
+      pose.position = tf2::toMsg(foot_position_world);
       foot_targets.poses.push_back(pose);
 
       geometry_msgs::msg::Transform tf;
-      tf.translation.x = foot_position_world.x();
-      tf.translation.y = foot_position_world.y();
-      tf.translation.z = foot_position_world.z();
+      tf.translation = tf2::toMsg2(foot_position_world);
 
       geometry_msgs::msg::Twist tw_vel;
-      tw_vel.linear.x = velocity(0);
-      tw_vel.linear.y = velocity(1);
-      tw_vel.linear.z = velocity(2);
-
+      tw_vel.linear = tf2::toMsg2(foot_velocity_world);
+      
       geometry_msgs::msg::Twist tw_acc;
-      tw_acc.linear.x = acceleration(0);
-      tw_acc.linear.y = acceleration(1);
-      tw_acc.linear.z = acceleration(2);
-
+      tw_acc.linear = tf2::toMsg2(foot_acceleration_world);
+      
       p.transforms.push_back(tf);
       p.velocities.push_back(tw_vel);
       p.accelerations.push_back(tw_acc);
     }
-  multi_dof_foot_targets.points.push_back(p);
+    multi_dof_foot_targets.points.push_back(p);
 
   foot_targets_pub->publish(foot_targets);
   foot_targets.poses.clear();
